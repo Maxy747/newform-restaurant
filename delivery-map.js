@@ -1,0 +1,121 @@
+// Delivery pin picker shared by checkout and the admin console. Leaflet (and the map tiles) load only
+// when the picker first opens. The pin stays fixed in the middle; the customer moves the map under it,
+// which is easier on a phone than dragging a marker.
+import { RESTAURANT, straightMetres } from './supabase/functions/_shared/delivery.js';
+
+const TILES = {
+  street: { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', options: { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>' } },
+  satellite: { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', options: { maxZoom: 19, maxNativeZoom: 18, attribution: 'Imagery © <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer">Esri</a>' } }
+};
+const HOME = { lat: RESTAURANT[1], lng: RESTAURANT[0] };
+
+// Where a pin sits relative to the delivery range. Road distance is never shorter than the straight
+// line, so a pin beyond maxKm in a straight line can't be delivered to; inside it the server decides.
+export function pinStatus(pin, maxKm) {
+  const metres = straightMetres(RESTAURANT, [pin.lng, pin.lat]);
+  return { metres, outside: metres > maxKm * 1000 };
+}
+
+export const navigateUrl = (lat, lng) => `https://www.google.com/maps/dir/?api=1&destination=${Number(lat)},${Number(lng)}&travelmode=two-wheeler`;
+export const pinUrl = (lat, lng) => `https://www.google.com/maps?q=${Number(lat)},${Number(lng)}`;
+
+let leaflet = null;
+async function loadLeaflet() {
+  if (!leaflet) {
+    const [module] = await Promise.all([import('leaflet'), import('leaflet/dist/leaflet.css'), import('./delivery-map.css')]);
+    leaflet = module.default || module;
+  }
+  return leaflet;
+}
+
+function buildDialog() {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'pin-dialog';
+  dialog.setAttribute('aria-label', 'Set delivery pin');
+  dialog.innerHTML = `
+    <div class="pin-head"><div><h3 data-pin-title>Set delivery pin</h3><p data-pin-hint>Move the map so the pin sits on your gate or building.</p></div>
+      <button type="button" class="pin-close" data-pin-cancel aria-label="Close"><i class="fa-solid fa-xmark"></i></button></div>
+    <div class="pin-map-wrap"><div class="pin-map" data-pin-map></div><div class="pin-marker" aria-hidden="true"><i class="fa-solid fa-location-pin"></i></div>
+      <div class="pin-tools">
+        <button type="button" class="pin-tool" data-pin-locate><i class="fa-solid fa-location-crosshairs"></i> My location</button>
+        <button type="button" class="pin-tool" data-pin-layer><i class="fa-solid fa-satellite"></i> Satellite</button>
+      </div></div>
+    <div class="pin-foot"><p class="pin-status" data-pin-status role="status"></p>
+      <button type="button" class="pin-confirm" data-pin-confirm><i class="fa-solid fa-check"></i> Confirm pin</button></div>`;
+  document.body.append(dialog);
+  return dialog;
+}
+
+let dialog = null, map = null, layers = null, active = 'street', range = null;
+
+/**
+ * Opens the picker. Resolves with {lat,lng} on confirm, or null if closed.
+ * @param {{start?:{lat:number,lng:number}|null, maxKm?:number, title?:string, confirmLabel?:string}} options
+ */
+export async function pickDeliveryPin({ start = null, maxKm = 6, title = 'Set delivery pin', confirmLabel = 'Confirm pin' } = {}) {
+  const L = await loadLeaflet();
+  if (!dialog) dialog = buildDialog();
+  const $ = name => dialog.querySelector(`[data-pin-${name}]`);
+  $('title').textContent = title;
+  $('confirm').lastChild.textContent = ` ${confirmLabel}`;
+  dialog.showModal();
+  if (!map) {
+    map = L.map($('map'), { zoomControl: true, attributionControl: true, tap: false });
+    layers = { street: L.tileLayer(TILES.street.url, TILES.street.options), satellite: L.tileLayer(TILES.satellite.url, TILES.satellite.options) };
+    layers.street.addTo(map);
+    L.circleMarker([HOME.lat, HOME.lng], { radius: 7, color: '#fff', weight: 2, fillColor: '#1d1d1f', fillOpacity: 1 }).addTo(map).bindTooltip('NEWFORM');
+  }
+  if (range) range.remove();
+  range = L.circle([HOME.lat, HOME.lng], { radius: maxKm * 1000, color: '#1f7a55', weight: 2, fill: false, dashArray: '6 6', interactive: false }).addTo(map);
+  const view = () => map.setView(start ? [start.lat, start.lng] : [HOME.lat, HOME.lng], start ? 18 : 14, { animate: false });
+  view();
+  // The dialog only has its final size after layout; re-measure then so no tiles are left grey.
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  map.invalidateSize({ animate: false });
+  view();
+
+  const status = $('status'), confirm = $('confirm'), hint = $('hint');
+  hint.textContent = 'Move the map so the pin sits on your gate or building.';
+  const update = () => {
+    const centre = map.getCenter();
+    const { metres, outside } = pinStatus({ lat: centre.lat, lng: centre.lng }, maxKm);
+    confirm.disabled = outside;
+    status.classList.toggle('is-outside', outside);
+    status.textContent = outside ? `Outside our ${maxKm} km delivery area` : `${(metres / 1000).toFixed(1)} km from NEWFORM in a straight line · fee is by road`;
+  };
+  map.on('move', update);
+  update();
+
+  const setLayer = name => {
+    layers[active].remove(); active = name; layers[active].addTo(map);
+    $('layer').innerHTML = active === 'street' ? '<i class="fa-solid fa-satellite"></i> Satellite' : '<i class="fa-solid fa-map"></i> Street';
+  };
+  $('layer').onclick = () => setLayer(active === 'street' ? 'satellite' : 'street');
+  $('locate').onclick = () => {
+    if (!navigator.geolocation) { hint.textContent = 'Location is not available here. Move the map by hand.'; return; }
+    const button = $('locate'); button.disabled = true; hint.textContent = 'Finding your location…';
+    navigator.geolocation.getCurrentPosition(position => {
+      button.disabled = false; hint.textContent = 'Check the pin is on your gate. Move the map if not.';
+      map.setView([position.coords.latitude, position.coords.longitude], 18);
+    }, error => {
+      button.disabled = false;
+      hint.textContent = error.code === 1 ? 'Location is blocked for this site. Move the map by hand instead.' : 'Couldn’t find your location. Move the map by hand instead.';
+    }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+  };
+
+  return new Promise(resolve => {
+    const finish = value => {
+      map.off('move', update);
+      dialog.onclose = null; dialog.oncancel = null;
+      if (dialog.open) dialog.close();
+      resolve(value);
+    };
+    $('cancel').onclick = () => finish(null);
+    dialog.oncancel = event => { event.preventDefault(); finish(null); };
+    dialog.onclose = () => finish(null);
+    confirm.onclick = () => {
+      const centre = map.getCenter();
+      finish({ lat: Number(centre.lat.toFixed(6)), lng: Number(centre.lng.toFixed(6)) });
+    };
+  });
+}

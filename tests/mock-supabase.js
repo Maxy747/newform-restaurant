@@ -96,10 +96,11 @@ async function oms(body) {
     case 'set_admin_access': adminAccess = Object.fromEntries(ACCESS_KEYS.map(k => [k, body.access?.[k] === true])); try { localStorage.setItem('mock_admin_access', JSON.stringify(adminAccess)); } catch { /* ignore */ } return { adminAccess };
     case 'team': return { team };
     // Delivery: straight-line distance x1.3 from the restaurant stands in for the road route.
-    case 'delivery_address': {
-      const text = String(body.address || '').toLowerCase();
-      if (!text.includes('mandayapuram') && !text.includes('kalpetta')) throw new Error('Address not found. Tap "Locate" to use your current location, or add a nearby landmark (e.g. bus stand, school, junction).');
-      return { matches: [{ label: 'Mandayapuram, Kalpetta, Wayanad', lat: 11.611, lng: 76.083, approximate: false }, { label: 'Kalpetta, Wayanad (area, approximate)', lat: 11.6085, lng: 76.0828, approximate: true }] };
+    case 'delivery_address': throw new Error('Please refresh the page and set your delivery pin on the map.');
+    case 'move_pin': {
+      const order = orders.find(o => o.id === body.id);
+      if (!order || order.order_type !== 'delivery') throw new Error('Only delivery orders have a pin');
+      order.delivery_latitude = body.lat; order.delivery_longitude = body.lng; return { ok: true };
     }
     case 'delivery_quote': {
       const { lat, lng } = body.location || {}, R = 6371000, rad = x => x * Math.PI / 180;

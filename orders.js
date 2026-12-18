@@ -8,7 +8,8 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
  let config={payments:false,testMode:true},placing=false,paying=false,addressEditing=false,methodChosen=false,staffLoginRedirect=false;
  let historyPage=0,realtimeTimer;
  const lastStatus=new Map();
- let deliveryQuote=null,quoteVersion=0,quoteSource=null;
+ // deliveryPin is where the rider goes (a map pin); deliveryQuote is the server's road-distance fee for it.
+ let deliveryQuote=null,quoteVersion=0,deliveryPin=null,lastPin=null;
  const $=id=>document.getElementById(id);
  const active=id=>$(id)?.classList.contains('active');
  const receiptKey='newform_order_receipts_v1',pendingKey='newform_pending_checkout_v1';
@@ -26,6 +27,8 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   document.querySelectorAll('[data-delivery-km]').forEach(el=>{el.textContent=String(deliveryKm());});
   document.querySelectorAll('[data-delivery-rate]').forEach(el=>{el.textContent=String(deliveryRate());});
  };
+ // The map picker (and Leaflet) load only when someone opens it.
+ const pinPicker=()=>import('./delivery-map.js');
  let shopOpen=null;
  function syncShop() {
   const status=shop();
@@ -50,7 +53,9 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   // The per-km fee is only known once the address is checked; until then say so instead of guessing.
   $('cartTotal').textContent=money(totals().total+Number(deliveryFee))+(kind==='delivery'&&!deliveryQuote?' + delivery':'');
   $('deliveryQuoteStatus').textContent=deliveryQuote?`Delivery ₹${Number(deliveryQuote.fee)} · ${(deliveryQuote.distance_m/1000).toFixed(1)} km`:`Delivery ₹${deliveryRate()} per km`;
-  // Once a quote exists the locate button and privacy note step aside.
+  $('deliveryPinNote').textContent=deliveryQuote?'Pin set on the map':deliveryPin?'Pin saved · fee is worked out when you order':`Within ${deliveryKm()} km by road · set your pin on the map`;
+  $('setDeliveryPin').innerHTML=deliveryPin||deliveryQuote?'<i class="fa-solid fa-location-dot"></i> Change pin':'<i class="fa-solid fa-location-dot"></i> Set pin';
+  // Once a fee is known the privacy note steps aside.
   $('deliveryLocation').classList.toggle('has-quote',Boolean(deliveryQuote));
   $('deliveryAddressField').hidden=kind!=='delivery';
   $('tableNumberField').hidden=kind!=='dine_in';
@@ -92,6 +97,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
  }
  function fillCheckout() {
   deliveryQuote=null;quoteVersion++;
+  deliveryPin=Number.isFinite(profile?.default_lat)&&Number.isFinite(profile?.default_lng)?{lat:profile.default_lat,lng:profile.default_lng}:null;
   $('custName').value=profile?.full_name||'';
   $('custPhone').value=profile?.phone||'';
   $('custAddress').value=profile?.default_address||'';
@@ -114,7 +120,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   if(channel){supabase.removeChannel(channel);channel=null;}
   $('trackingContent').replaceChildren();
   if(user) {
-   const result=await supabase.from('profiles').select('full_name,phone,default_address').eq('id',user.id).maybeSingle();
+   const result=await supabase.from('profiles').select('full_name,phone,default_address,default_lat,default_lng').eq('id',user.id).maybeSingle();
    if(getSession()?.user.id!==user.id)return;
    profile=result.data;
   }
@@ -139,61 +145,27 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   if(active('trackingModal')&&detailId)await refreshDetail().catch(()=>{});
   if(active('accountModal')&&getSession())await refreshHistory().catch(()=>{});
  }
- const invalidateQuote=()=>{deliveryQuote=null;quoteSource=null;quoteVersion++;$('deliveryAddressMatches').replaceChildren();$('deliveryAddressMatches').hidden=true;updateCheckout();};
- // Typing the address only discards a fee that was worked out from a searched address. A fee from
- // "Locate" is for where the customer actually is, so filling in house name / landmark keeps it.
- const addressEdited=()=>{if(quoteSource==='gps'){$('deliveryAddressMatches').replaceChildren();$('deliveryAddressMatches').hidden=true;return;}invalidateQuote();};
- async function searchDeliveryAddress(address) {
-  invalidateQuote();const version=quoteVersion;
-  $('deliveryQuoteStatus').textContent='Searching delivery address…';
-  let matches;
-  try { ({matches}=await api('delivery_address',{address})); }
-  catch(error){ if(version===quoteVersion)$('deliveryQuoteStatus').textContent='Address not found · tap Locate or add a landmark'; throw error; }
-  if(version!==quoteVersion)throw new Error('Address changed. Please try again.');
-  const container=$('deliveryAddressMatches');container.hidden=false;
-  $('deliveryQuoteStatus').textContent='Select your delivery address';
-  for(const match of matches){
-   const choice=document.createElement('button');choice.type='button';choice.className='btn-minimal';choice.textContent=match.label;
-   if(match.approximate)choice.title='Distance from the centre of this area. Tap Locate for an exact fee.';
-   choice.style.cssText='display:block;width:100%;margin-top:8px;white-space:normal;text-align:left';
-   choice.onclick=run(async()=>{
-    if(version!==quoteVersion)return;
-    $('deliveryQuoteStatus').textContent='Checking road distance…';
-    let quote;
-    try { ({quote}=await api('delivery_quote',{location:{lat:match.lat,lng:match.lng}})); }
-    catch(error){if(version===quoteVersion)$('deliveryQuoteStatus').textContent=error.message;throw error;}
-    if(version!==quoteVersion)return;
-    deliveryQuote=quote;quoteSource='search';updateCheckout();container.hidden=true;container.replaceChildren();
-    toast('Delivery checked. Review total and place order.');
-   });container.append(choice);
+ // Road distance (and so the fee) for a pin, from the server. Signed-in customers keep the pin with their address.
+ async function quotePin(pin){
+  const version=++quoteVersion;deliveryQuote=null;lastPin=pin;
+  $('deliveryQuoteStatus').textContent='Checking road distance…';
+  let result;
+  try { result=await api('delivery_quote',{location:pin}); }
+  catch(error){ if(version===quoteVersion){deliveryQuote=null;updateCheckout();} throw error; }
+  if(version!==quoteVersion)throw new Error('Delivery details changed. Please try again.');
+  deliveryPin=pin;deliveryQuote=result.quote;updateCheckout();
+  if(getSession()&&(profile?.default_lat!==pin.lat||profile?.default_lng!==pin.lng)){
+   const id=getSession().user.id;
+   supabase.from('profiles').update({default_lat:pin.lat,default_lng:pin.lng}).eq('id',id).then(({error})=>{if(!error&&profile)profile={...profile,default_lat:pin.lat,default_lng:pin.lng};},()=>{});
   }
-  $('deliveryLocation').scrollIntoView({behavior:'smooth',block:'center'});
+  return deliveryQuote;
  }
- async function calculateDeliveryCharge(){
-   invalidateQuote();const version=quoteVersion;
-   if(!navigator.geolocation)throw new Error('Location is not supported by this browser.');
-   $('deliveryQuoteStatus').textContent='Finding your location…';
-   const locate=highAccuracy=>new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:highAccuracy,timeout:highAccuracy?12000:20000,maximumAge:60000}));
-   let position;
-   try { position=await locate(true); }
-   catch(first) {
-    // Permission problems won't fix themselves; timeouts / no signal get one retry with network location.
-    if(first.code!==1){ try { position=await locate(false); } catch(second){ first=second; } }
-    if(!position){
-     const message=first.code===1?'Location is blocked. Allow location for this site in your browser settings, or type your address and place the order.'
-      :first.code===3?'Finding your location took too long. Try again outdoors / with GPS on, or type your address.'
-      :'Your location is unavailable right now. Turn on GPS, or type your address and place the order.';
-     if(version===quoteVersion)$('deliveryQuoteStatus').textContent=`Delivery ₹${deliveryRate()} per km`;
-     throw new Error(message);
-    }
-   }
-   if(version!==quoteVersion)throw new Error('Delivery details changed. Please try again.');
-   $('deliveryQuoteStatus').textContent='Calculating driving route…';
-   let result;
-   try { result=await api('delivery_quote',{location:{lat:position.coords.latitude,lng:position.coords.longitude}}); }
-   catch(error) { if(version===quoteVersion)$('deliveryQuoteStatus').textContent=error.message;throw error; }
-   if(version!==quoteVersion)throw new Error('Delivery details changed. Please try again.');
-   deliveryQuote=result.quote;quoteSource='gps';updateCheckout();
+ // Opens the map; resolves with a quote, or null if the customer closed it.
+ async function choosePin(){
+  const {pickDeliveryPin}=await pinPicker();
+  const pin=await pickDeliveryPin({start:lastPin||deliveryPin,maxKm:deliveryKm()});
+  if(!pin)return null;
+  return quotePin(pin);
  }
  function init() {
   $('orderType').onchange=()=>{quoteVersion++;updateCheckout();};
@@ -201,8 +173,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   setInterval(syncShop,30000);
   setInterval(async()=>{if(document.hidden)return;try{const next=await api('config');config={...config,orderingMode:next.orderingMode};syncShop();}catch { /* keep last known */ }},120000);
   syncShop();
-  $('custAddress').addEventListener('input',addressEdited);
-  $('useDeliveryLocation').onclick=run(calculateDeliveryCharge);
+  $('setDeliveryPin').onclick=run(choosePin);
   $('changeAddressBtn').onclick=()=>{addressEditing=true;updateCheckout();$('custName').focus();};
   $('saveDeliveryBtn').onclick=run(async()=>{
    const fields={full_name:$('custName').value.trim(),phone:$('custPhone').value.trim(),default_address:$('custAddress').value.trim()};
@@ -367,10 +338,12 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
    if(!payload.customer.name||!payload.customer.phone)throw new Error('Enter your name and phone number.');
    if(payload.customer.order_type==='delivery'&&!payload.customer.address)throw new Error('Enter a delivery address.');
    if(payload.customer.order_type==='delivery'){
+    // One tap: a saved pin is re-priced on the spot; with no pin yet the map opens, then the order goes through.
     if(!deliveryQuote||Date.parse(deliveryQuote.expires_at)<=Date.now()){
-     button.textContent='SEARCHING ADDRESS…';
-     await searchDeliveryAddress(payload.customer.address);
-     return;
+     button.textContent='CHECKING DELIVERY…';
+     if(deliveryPin)await quotePin(deliveryPin);
+     else if(!await choosePin())throw new Error('Set your delivery pin on the map to continue.');
+     button.textContent='SAVING ORDER…';
     }
     payload.customer.quote_id=deliveryQuote.id;
    }
@@ -424,7 +397,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
    ${live?'<p class="track-live"><span></span> Updates automatically while this screen is open</p>':''}
    <p class="track-help">Questions? Call <a href="tel:7593881112">7593 881 112</a></p>`;
   if($('payOrderBtn'))$('payOrderBtn').onclick=run(()=>pay(o));
-  if($('sendWhatsAppOrder'))$('sendWhatsAppOrder').href='https://wa.me/917593881112?text='+encodeURIComponent(`NEWFORM ORDER ${orderNumber(o)} (Ref ${orderRef(o)})\n${o.items.map(i=>`${i.quantity} × ${i.name} (${i.portion||'single'})`).join('\n')}\nTotal: ${money(o.total)}\n${o.customer_name}, ${o.phone}\n${o.delivery_address||label(o.order_type)}`);
+  if($('sendWhatsAppOrder'))$('sendWhatsAppOrder').href='https://wa.me/917593881112?text='+encodeURIComponent(`NEWFORM ORDER ${orderNumber(o)} (Ref ${orderRef(o)})\n${o.items.map(i=>`${i.quantity} × ${i.name} (${i.portion||'single'})`).join('\n')}\nTotal: ${money(o.total)}\n${o.customer_name}, ${o.phone}\n${o.delivery_address||label(o.order_type)}${o.delivery_latitude!=null&&o.delivery_longitude!=null?`\nPin: https://www.google.com/maps?q=${Number(o.delivery_latitude)},${Number(o.delivery_longitude)}`:''}`);
   // Keep unsent messages and keyboard focus intact during realtime refreshes.
   const support=$('orderSupport');
   if(['kitchen','delivery'].includes(role)){support.replaceChildren();return;}

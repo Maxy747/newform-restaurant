@@ -89,6 +89,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .adm-link { color: var(--accent-text); text-decoration: none; font-weight: 600; }
 .adm-link:hover { text-decoration: underline; }
 .adm-pre { white-space: pre-line; }
+.adm-directions { padding: 8px 10px; border-radius: 8px; background: var(--surface-2); font-weight: 600; }
+.adm-pin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.adm-pin-actions .adm-btn { text-decoration: none; }
 
 /* ---------- top bar & nav ---------- */
 .adm-top {

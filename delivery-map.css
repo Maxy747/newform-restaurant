@@ -1,0 +1,24 @@
+/* Delivery pin picker (delivery-map.js). Self-contained colours so it reads the same on the
+   customer site (any theme) and in the admin console. */
+.pin-dialog { width: min(640px, 100vw); max-width: 100vw; height: min(760px, 100dvh); max-height: 100dvh; margin: auto; padding: 0; border: 0; border-radius: 18px; overflow: hidden; background: #fff; color: #1d1d1f; font-family: inherit; box-shadow: 0 24px 60px rgba(0, 0, 0, .35); }
+.pin-dialog[open] { display: flex; flex-direction: column; }
+.pin-dialog::backdrop { background: rgba(10, 10, 12, .55); }
+@media (max-width: 640px) { .pin-dialog { width: 100vw; height: 100dvh; border-radius: 0; } }
+.pin-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 16px 10px; }
+.pin-head h3 { margin: 0; font-size: 1.02rem; font-weight: 700; letter-spacing: .01em; color: #1d1d1f; }
+.pin-head p { margin: 3px 0 0; font-size: .8rem; line-height: 1.35; color: #5b5b63; }
+.pin-close { flex: none; width: 34px; height: 34px; border: 0; border-radius: 50%; background: #f1f1f3; color: #1d1d1f; font-size: 1rem; cursor: pointer; }
+.pin-map-wrap { position: relative; flex: 1; min-height: 240px; }
+.pin-map { position: absolute; inset: 0; background: #e8e6df; }
+/* The pin's tip marks the map centre. */
+.pin-marker { position: absolute; left: 50%; top: 50%; z-index: 500; transform: translate(-50%, -100%); font-size: 2.4rem; line-height: 1; color: #d6342c; filter: drop-shadow(0 3px 3px rgba(0, 0, 0, .35)); pointer-events: none; }
+.pin-marker::after { content: ''; position: absolute; left: 50%; bottom: -3px; width: 8px; height: 4px; transform: translateX(-50%); border-radius: 50%; background: rgba(0, 0, 0, .35); }
+.pin-tools { position: absolute; right: 10px; top: 10px; z-index: 600; display: flex; flex-direction: column; gap: 8px; }
+.pin-tool { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border: 0; border-radius: 999px; background: #fff; color: #1d1d1f; font-size: .76rem; font-weight: 700; box-shadow: 0 2px 8px rgba(0, 0, 0, .22); cursor: pointer; }
+.pin-tool:disabled { opacity: .6; cursor: progress; }
+.pin-foot { display: grid; gap: 10px; padding: 12px 16px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid #ececef; }
+.pin-status { margin: 0; font-size: .8rem; color: #1f7a55; font-weight: 600; }
+.pin-status.is-outside { color: #c0392b; }
+.pin-confirm { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 13px; border: 0; border-radius: 12px; background: #1d1d1f; color: #fff; font-size: .9rem; font-weight: 700; letter-spacing: .03em; cursor: pointer; }
+.pin-confirm:disabled { background: #b9b9bf; cursor: not-allowed; }
+.pin-dialog .leaflet-control-attribution { font-size: 10px; }

@@ -1,6 +1,6 @@
 import {db,checked,rpc,razorpay,paymentConfigured} from '../_shared/server.js';
 import {requireUUID,sha256,validHmac,canViewOrder,publicOrder} from '../_shared/security.js';
-import {roadQuote,addressLocation} from '../_shared/delivery.js';
+import {roadQuote} from '../_shared/delivery.js';
 import {shopStatus,ORDERING_MODES} from '../_shared/hours.js';
 import {normalizeBillingSettings} from '../_shared/billing.js';
 import {parseOrigins,originAllowed,corsOrigin} from '../_shared/origins.js';
@@ -170,10 +170,8 @@ async function handle(req:Request):Promise<Response>{
    if(!status.open) throw new Error(`We're closed right now (${status.message.replace('Closed now · ','')}). Please order during opening hours.`);
   }
   if(['delivery_address','delivery_quote'].includes(body.action)&&!deliveryOn(await settings())) throw new Error('Home delivery is currently unavailable. Please choose takeaway or dine in.');
-  if(body.action==='delivery_address') {
-   if(!await rpc('oms_rate_limit',{p_bucket:await sha256(identity+':geocoding'),p_limit:20})) throw new Error('Please wait a minute before searching again.');
-   return json({matches:await addressLocation(body.address,Deno.env.get('ORS_API_KEY'))});
-  }
+  // Address search was replaced by the map pin; pages still open from before get a clear message.
+  if(body.action==='delivery_address') throw new Error('Please refresh the page and set your delivery pin on the map.');
   if(body.action==='delivery_quote') {
    if(!await rpc('oms_rate_limit',{p_bucket:await sha256(identity+':routing'),p_limit:20})) throw new Error('Please wait a minute before calculating another route.');
    const route=await roadQuote(body.location,Deno.env.get('ORS_API_KEY'),deliveryPricing(await settings()));
@@ -356,6 +354,15 @@ async function handle(req:Request):Promise<Response>{
    if(!userId||role==='customer') return json({error:'Staff access required'},403);
    await rpc('oms_change_order',{p_id:order.id,p_actor:userId,p_status:body.status||null,p_cash:body.action==='cash'});
    console.info('order.updated',{id:order.id,action:body.action});
+   return json({ok:true});
+  }
+  // Staff move an order's pin after the customer phones with a correction; the fee stays as agreed.
+  if(body.action==='move_pin') {
+   if(!userId||!['admin','staff'].includes(role)) return json({error:'Staff access required'},403);
+   const lat=Number(body.lat),lng=Number(body.lng);
+   if(!Number.isFinite(lat)||!Number.isFinite(lng)) throw new Error('Choose a valid delivery location');
+   await rpc('oms_move_delivery_pin',{p_id:order.id,p_actor:userId,p_lat:lat,p_lng:lng});
+   console.info('order.pin_moved',{id:order.id});
    return json({ok:true});
   }
   if(body.action==='assign') {

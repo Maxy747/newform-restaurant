@@ -445,6 +445,34 @@ test('PostgreSQL migration and order/payment/RLS lifecycle',async t=>{
   await db.exec('reset role');
   await q('update public.checkout_settings set delivery_max_km=6,delivery_fee_per_km=20');
  });
+ await t.test('delivery pins: customers save a pin, staff can move an open order pin',async()=>{
+  const migration=await readFile(new URL('../supabase/migrations/20261218090000_delivery_pins.sql',import.meta.url),'utf8');
+  await db.exec(migration);await db.exec(migration); // safe to re-run
+  // Signed-in customers may write their own pin (the row policy still limits them to their own profile);
+  // nobody but the server may move an order's pin; out-of-range values are refused.
+  await db.exec('set role authenticated');
+  await q('update public.profiles set default_lat=11.6101,default_lng=76.0852 where id=$1',[user]);
+  await assert.rejects(q('select public.oms_move_delivery_pin($1,$2,11,76)',[crypto.randomUUID(),user]),/permission denied/);
+  await db.exec('reset role');
+  await q('update public.profiles set default_lat=11.6101,default_lng=76.0852 where id=$1',[user]);
+  await assert.rejects(q('update public.profiles set default_lat=95 where id=$1',[user]),/default_lat_check/);
+  assert.deepEqual((await q('select default_lat,default_lng from public.profiles where id=$1',[user]))[0],{default_lat:11.6101,default_lng:76.0852});
+  const id=(await q('insert into public.delivery_quotes(user_id,latitude,longitude,distance_m,fee) values($1,11.6101,76.0852,2000,40) returning id',[user]))[0].id;
+  await db.exec('set role service_role');
+  const order=(await q('select public.oms_create_order($1,$2,$3,$4,$5,$6) id',[user,crypto.randomUUID(),'c3'.repeat(32),JSON.stringify({name:'Test Customer',phone:'9999999999',address:'Green gate, near the school',order_type:'delivery',quote_id:id}),JSON.stringify([{id:'cod-boundary',quantity:1}]),'cod']))[0].id;
+  await q('select public.oms_move_delivery_pin($1,$2,11.6123,76.0871)',[order,admin]);
+  await assert.rejects(q('select public.oms_move_delivery_pin($1,$2,null,76)',[order,admin]),/valid delivery location/);
+  await db.exec('reset role');
+  const row=(await q('select delivery_latitude,delivery_longitude,delivery_fee from public.orders where id=$1',[order]))[0];
+  assert.equal(row.delivery_latitude,11.6123);assert.equal(row.delivery_longitude,76.0871);
+  assert.equal(Number(row.delivery_fee),40,'the agreed fee stays');
+  const event=(await q("select actor_id,detail from public.order_events where order_id=$1 and event_type='delivery.pin_moved'",[order]))[0];
+  assert.equal(event.actor_id,admin);assert.equal(event.detail,'Delivery pin moved');
+  await q("update public.orders set order_status='cancelled' where id=$1",[order]);
+  await db.exec('set role service_role');
+  await assert.rejects(q('select public.oms_move_delivery_pin($1,$2,11.61,76.08)',[order,admin]),/closed/);
+  await db.exec('reset role');
+ });
  await t.test('counter billing: paid walk-in sales are invoiced at once and cancellations are credited',async()=>{
   const migration=await readFile(new URL('../supabase/migrations/20261009150000_counter_billing.sql',import.meta.url),'utf8');
   await db.exec(migration);await db.exec(migration); // safe to re-run

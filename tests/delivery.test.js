@@ -21,18 +21,21 @@ test('Routing cannot silently fall back to free delivery when missing configurat
  await assert.rejects(roadQuote({lat:11,lng:76},''),/not configured/);
 });
 
-test('address search accepts area names, exact places first, nearest first, no duplicates',async()=>{
- const {rankMatches}=await import('../supabase/functions/_shared/delivery.js');
- const f=(label,layer,lng,lat)=>({properties:{label,layer},geometry:{coordinates:[lng,lat]}});
- const out=rankMatches([
-  f('Mandayapuram, Kalpetta','neighbourhood',76.0830,11.6120),
-  f('Kalpetta Bus Stand','venue',76.0843,11.6055),
-  f('Hibernest Kalpetta','venue',76.0825,11.6306),
-  f('Kalpetta Bus Stand','venue',76.0843,11.6055),
-  f('Far away town','locality',76.6,11.9),
-  f('Some county','county',76.08,11.61),
- ],'Green villa, near Bus Stand, Kalpetta');
- assert.deepEqual(out.map(m=>m.label),['Kalpetta Bus Stand','Hibernest Kalpetta','Mandayapuram, Kalpetta (area, approximate)']);
- assert.equal(out[2].approximate,true);assert.equal(out[0].approximate,false);
- assert.throws(()=>rankMatches([f('Far away town','locality',76.6,11.9)]),/Locate/);
+test('pin picker: straight-line distance, range check and rider links',async()=>{
+ const {straightMetres,RESTAURANT}=await import('../supabase/functions/_shared/delivery.js');
+ const {pinStatus,navigateUrl,pinUrl}=await import('../delivery-map.js');
+ assert.equal(straightMetres(RESTAURANT,RESTAURANT),0);
+ // 0.01 degree of latitude is about 1.11 km.
+ assert.ok(Math.abs(straightMetres([76,11],[76,11.01])-1112)<5);
+ const near=pinStatus({lat:RESTAURANT[1]+0.01,lng:RESTAURANT[0]},6);
+ assert.equal(near.outside,false);assert.ok(near.metres>1000&&near.metres<1200);
+ assert.equal(pinStatus({lat:RESTAURANT[1]+0.06,lng:RESTAURANT[0]},6).outside,true); // ~6.7 km
+ assert.equal(pinStatus({lat:RESTAURANT[1]+0.06,lng:RESTAURANT[0]},8).outside,false);
+ assert.equal(navigateUrl(11.61,76.08),'https://www.google.com/maps/dir/?api=1&destination=11.61,76.08&travelmode=two-wheeler');
+ assert.equal(pinUrl('11.61','76.08'),'https://www.google.com/maps?q=11.61,76.08');
+});
+
+test('address search is gone: the map pin is the only way to set a delivery location',async()=>{
+ const shared=await import('../supabase/functions/_shared/delivery.js');
+ assert.equal(shared.addressLocation,undefined);assert.equal(shared.rankMatches,undefined);
 });

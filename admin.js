@@ -8,6 +8,7 @@ import { createMenuAdmin } from './admin-menu.js';
 import { createCounter } from './admin-counter.js';
 import { createCashCount } from './admin-cash.js';
 import { createGalleryAdmin } from './admin-gallery.js';
+import { pickDeliveryPin, navigateUrl, pinUrl } from './delivery-map.js';
 import { GSTIN, normalizeBillingSettings, placeOfSupply, financialYear, billingRange, invoicesCSV, creditedTotal, needsCreditNote, rupees2, billDate } from './billing.js';
 
 const THEME_KEY = 'newform_theme_v1';
@@ -641,7 +642,8 @@ async function refreshDetail() {
   const current = steps.indexOf(o.order_status);
   const reached = stepTimes(events);
   const canCash = state.role !== 'kitchen' && (state.role !== 'delivery' || o.assigned_driver === state.userId) && o.payment_method !== 'razorpay' && o.payment_status !== 'paid' && o.order_status !== 'cancelled';
-  const deliveryPin = o.delivery_latitude != null && o.delivery_longitude != null ? `https://www.google.com/maps?q=${Number(o.delivery_latitude)},${Number(o.delivery_longitude)}` : null;
+  const hasPin = o.delivery_latitude != null && o.delivery_longitude != null;
+  const canMovePin = o.order_type === 'delivery' && isManager() && !['completed', 'cancelled'].includes(o.order_status);
   body.innerHTML = `${offlineCopy ? '<p class="adm-offline-copy"><i class="fa-solid fa-cloud-arrow-down"></i> Offline copy. Payments, invoices, drivers and replies need the internet.</p>' : ''}
     <div class="adm-detail-status"><span class="adm-badge adm-badge-${e(o.order_status)}">${e(label(o.order_status))}</span><span class="adm-muted">Placed ${e(time(o.created_at))} · ${e(ageLabel(o.created_at))} ago · Ref ${e(orderRef(o))}</span></div>
     ${o.order_status === 'cancelled' ? '' : `<ol class="adm-steps">${steps.map((step, index) => `<li class="${index < current ? 'done' : index === current ? 'current' : ''}"><span>${e(label(step))}</span>${reached.has(step) ? `<small>${e(new Date(reached.get(step)).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }))}</small>` : ''}</li>`).join('')}</ol>`}
@@ -656,8 +658,13 @@ async function refreshDetail() {
       ${o.customer_name ? `<p><strong>${e(o.customer_name)}</strong></p>` : ''}
       ${o.phone ? `<p><a class="adm-link" href="tel:${e(o.phone.replace(/[^0-9+]/g, ''))}"><i class="fa-solid fa-phone"></i> ${e(o.phone)}</a></p>` : ''}
       ${o.table_number ? `<p>Table ${e(o.table_number)}</p>` : ''}
-      ${o.delivery_address ? `<p class="adm-pre">${e(o.delivery_address)}</p>` : ''}
-      ${deliveryPin ? `<p><a class="adm-link" href="${e(deliveryPin)}" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-location-dot"></i> Open delivery pin in Maps</a></p>` : ''}
+      ${o.delivery_address ? `<p class="adm-pre adm-directions">${e(o.delivery_address)}</p>` : ''}
+      ${o.order_type === 'delivery' ? `<div class="adm-pin-actions">
+        ${hasPin ? `<a class="adm-btn adm-btn-primary" href="${e(navigateUrl(o.delivery_latitude, o.delivery_longitude))}" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-diamond-turn-right"></i> Navigate</a>` : '<span class="adm-muted">No delivery pin on this order.</span>'}
+        ${o.phone ? `<a class="adm-btn" href="tel:${e(o.phone.replace(/[^0-9+]/g, ''))}"><i class="fa-solid fa-phone"></i> Call customer</a>` : ''}
+        ${hasPin ? `<a class="adm-btn" href="${e(pinUrl(o.delivery_latitude, o.delivery_longitude))}" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-location-dot"></i> View pin</a>` : ''}
+        ${canMovePin ? `<button type="button" class="adm-btn" id="movePinBtn"><i class="fa-solid fa-up-down-left-right"></i> ${hasPin ? 'Move pin' : 'Set pin'}</button>` : ''}
+      </div>` : ''}
       <p class="adm-muted">Payment: ${e(o.payment_method === 'cod' ? 'Cash on delivery' : paymentName(o.payment_method))} · ${e(label(o.payment_status))}</p>
     </section>
     ${driverBlock(o)}
@@ -665,6 +672,7 @@ async function refreshDetail() {
     <div id="orderTickets"></div>`;
   body.querySelectorAll('[data-status]').forEach(button => button.onclick = run(() => requestStatus(o, button.dataset.status)));
   if ($('cashBtn')) $('cashBtn').onclick = run(() => requestCash(o));
+  if ($('movePinBtn')) $('movePinBtn').onclick = run(() => movePin(o));
   if ($('driverPick')) $('driverPick').onchange = run(async () => {
     const select = $('driverPick'); select.disabled = true;
     try { await assignDriver(o, select.value || null); } catch (error) { select.value = o.assigned_driver || ''; throw error; } finally { select.disabled = false; select.blur(); }
@@ -674,6 +682,16 @@ async function refreshDetail() {
   if ($('creditBtn')) $('creditBtn').onclick = run(() => openCreditNote(o.id));
   if ($('refundBtn')) $('refundBtn').onclick = () => openRefund(o, payment, refunds);
   if (isManager()) renderTickets(o, tickets);
+}
+
+// Staff correct the pin after the customer phones; the rider's Navigate button follows it.
+async function movePin(o) {
+  const start = o.delivery_latitude != null ? { lat: Number(o.delivery_latitude), lng: Number(o.delivery_longitude) } : null;
+  const pin = await pickDeliveryPin({ start, maxKm: Number($('deliveryMaxKm')?.value) || 6, title: `Move pin · Order ${orderNumber(o)}`, confirmLabel: 'Save new pin' });
+  if (!pin) return;
+  await api('move_pin', { id: o.id, lat: pin.lat, lng: pin.lng });
+  toast('Delivery pin moved', 'success');
+  await refreshDetail();
 }
 
 // Live detail when online; offline, the copy saved when it was last opened, or the board's copy.
