@@ -39,8 +39,12 @@ export function canClaim(order,role,userId) {
 }
 export function publicOrder(order,role='customer') {
   const {request_id,user_id,...safe}=order;
-  // Customers and the kitchen only see the driver's name, never their account id or phone.
-  if (!['admin','staff','delivery'].includes(role)) { delete safe.assigned_driver; if (safe.driver) safe.driver={display_name:safe.driver.display_name}; }
+  // Customers and the kitchen see the driver's name, never their account id. The customer also gets the
+  // driver's phone, only while their order is on the way, so they can call about the handover.
+  if (!['admin','staff','delivery'].includes(role)) {
+    delete safe.assigned_driver;
+    if (safe.driver) safe.driver={display_name:safe.driver.display_name,...(role==='customer'&&safe.order_status==='out_for_delivery'&&safe.driver.phone?{phone:safe.driver.phone}:{})};
+  }
   if (role==='kitchen') { delete safe.phone; delete safe.delivery_address; delete safe.customer_name; delete safe.delivery_latitude; delete safe.delivery_longitude; }
   return safe;
 }

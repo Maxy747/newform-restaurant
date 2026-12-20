@@ -754,3 +754,10 @@ button.adm-dish-tile:active { transform: scale(.98); }
 }
 .is-offline .adm-live.is-down span { font-size: 0; }
 .is-offline .adm-live.is-down span::after { content: 'Offline'; font-size: .78rem; }
+
+/* Rider: live location sharing for customer tracking. */
+.adm-share-bar { flex: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; border: 1px solid #f59e0b66; background: #f59e0b17; font-size: .86rem; font-weight: 600; }
+.adm-share-bar[hidden] { display: none; }
+.adm-share-bar > span { flex: 1; min-width: 160px; }
+.adm-share-bar.is-on { border-color: #16a34a66; background: #16a34a17; }
+.adm-share-bar.is-on > i { color: #16a34a; }
