@@ -1654,6 +1654,16 @@ body:has(.cart-drawer.active) .mobile-cart-cta { display: none; }
 .delivery-locate-btn:disabled { opacity: .6; cursor: progress; }
 .delivery-privacy { margin: 6px 0 0 40px; font-size: .66rem; line-height: 1.35; color: var(--text-muted); }
 #deliveryLocation.has-quote .delivery-privacy { display: none; }
+/* One-tap GPS under the fee row; the out-of-range box replaces it when the pin is too far. */
+.delivery-gps-btn { display: flex; align-items: center; justify-content: center; gap: 7px; width: calc(100% - 40px); min-height: 40px; margin: 8px 0 0 40px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--gold-primary) 45%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--gold-primary) 10%, transparent); color: var(--gold-primary); font-size: .8rem; font-weight: 700; cursor: pointer; }
+.delivery-gps-btn:hover, .delivery-gps-btn:focus-visible { border-color: var(--gold-primary); }
+.delivery-gps-btn:disabled { opacity: .6; cursor: progress; }
+.delivery-gps-btn[hidden], .delivery-out[hidden] { display: none; }
+.delivery-out { margin: 8px 0 0 40px; padding: 10px 12px; border: 1px solid #dc262655; border-radius: 12px; background: #dc262612; }
+.delivery-out p { margin: 0 0 8px; font-size: .82rem; font-weight: 600; line-height: 1.4; color: var(--text-main); }
+.delivery-out-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.delivery-out-primary { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 7px 13px; border: 0; border-radius: var(--radius-full); background: var(--gold-primary); color: var(--bg-primary, #fff); font-size: .76rem; font-weight: 750; cursor: pointer; }
+#deliveryLocation.is-outside .delivery-privacy { display: none; }
 .routing-credit { display: block; margin: 10px auto; font-size: .68rem; color: var(--text-muted); }
 .routing-credit a { color: inherit; }
 #checkoutDetails > label, #deliveryFields label, #tableNumberField label { display: block; margin: 12px 0 6px; font-size: .75rem; font-weight: 700; }

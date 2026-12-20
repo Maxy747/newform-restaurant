@@ -4,7 +4,8 @@ export const RESTAURANT = [76.0828979, 11.6137653];
 export const DEFAULT_PRICING = {maxKm: 6, perKm: 20};
 export function deliveryFee(metres, {maxKm = DEFAULT_PRICING.maxKm, perKm = DEFAULT_PRICING.perKm} = {}) {
  if (!Number.isFinite(metres) || metres < 0) throw new Error('Invalid route distance');
- if (metres > maxKm * 1000) throw new Error(`Delivery is available within ${maxKm} km by road only.`);
+ // The checkout reads "about X km away" and "within N km by road" out of this message (delivery-map.js rangeError).
+ if (metres > maxKm * 1000) throw new Error(`This pin is about ${(metres/1000).toFixed(1)} km away by road. Delivery is available within ${maxKm} km by road only.`);
  // Price per road km on the exact distance, rounded up to the next rupee (Rs20/km: 3.4 km -> Rs68).
  return Math.ceil(metres * perKm / 1000);
 }

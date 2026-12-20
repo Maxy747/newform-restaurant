@@ -496,6 +496,13 @@
               <div class="delivery-fee-text"><strong id="deliveryQuoteStatus" role="status">Delivery ₹<span data-delivery-rate>20</span> per km</strong><small id="deliveryPinNote">Within <span data-delivery-km>6</span> km by road · set your pin on the map</small></div>
               <button type="button" id="setDeliveryPin" class="delivery-locate-btn" title="Choose where we deliver on a map"><i class="fa-solid fa-location-dot"></i> Set pin</button>
             </div>
+            <button type="button" id="useMyLocation" class="delivery-gps-btn"><i class="fa-solid fa-location-crosshairs"></i> Use my current location</button>
+            <div id="deliveryOutOfRange" class="delivery-out" role="alert" hidden>
+              <p id="deliveryOutText"></p>
+              <div class="delivery-out-actions">
+                <button type="button" id="switchToTakeaway" class="delivery-out-primary"><i class="fa-solid fa-bag-shopping"></i> Switch to takeaway</button>
+              </div>
+            </div>
             <p class="delivery-privacy">Your pin is shared with HeiGIT only to work out the road distance.</p>
             <small class="delivery-credit">Routing © <a href="https://openrouteservice.org/" target="_blank" rel="noopener noreferrer">openrouteservice/HeiGIT</a> · Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a></small>
           </section>

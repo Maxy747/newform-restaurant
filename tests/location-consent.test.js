@@ -16,11 +16,21 @@ test('Checkout never asks for location by itself',()=>{
  assert.match(source,/\$\('setDeliveryPin'\)\.onclick=run\(choosePin\)/);
 });
 
-test('The map picker asks for location only when "My location" is tapped',()=>{
- const source=read('delivery-map.js');
+test('Location is read only from a tap: "My location" in the picker or "Use my current location" on checkout',()=>{
+ const source=read('delivery-map.js').replace(/\r\n/g,'\n');
+ // The one GPS call lives in currentLocation(), which only the "My location" handler runs.
  assert.equal((source.match(/getCurrentPosition\(/g)||[]).length,1);
+ assert.doesNotMatch(source,/watchPosition\(/);
+ const [before,after]=source.split('export function currentLocation()');
+ assert.match(after.split('\n}')[0],/getCurrentPosition\(/);
+ assert.equal(((before+after.split('\n}').slice(1).join('\n}')).match(/currentLocation\(\)/g)||[]).length,1);
  const handler=source.split("$('locate').onclick = () => {")[1].split('\n  };')[0];
- assert.match(handler,/getCurrentPosition\(/);
+ assert.match(handler,/currentLocation\(\)/);
+ // On checkout only the "Use my current location" button's handler asks.
+ const orders=read('orders.js').replace(/\r\n/g,'\n');
+ assert.equal((orders.match(/currentLocation\(\)/g)||[]).length,1);
+ assert.match(orders.split('async function useMyLocation(){')[1].split('\n }')[0],/currentLocation\(\)/);
+ assert.match(orders,/\$\('useMyLocation'\)\.onclick=run\(useMyLocation\)/);
 });
 
 test('Leaflet loads only when the picker opens',()=>{
