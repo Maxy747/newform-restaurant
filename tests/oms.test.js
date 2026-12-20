@@ -32,7 +32,11 @@ test('Payment signatures, authorization and UI helpers',async()=>{
  assert.equal(canClaim({...ready,assigned_driver:'d2'},'delivery','d1'),false);
  assert.deepEqual(nextStatuses(mine,'delivery','d1'),['completed']);
  assert.deepEqual(nextStatuses(mine,'delivery','d2'),[]);
- assert.deepEqual(publicOrder(mine,'customer').driver,{display_name:'Ravi'});
+ // The customer gets the driver's phone only while the order is on the way.
+ assert.deepEqual(publicOrder(mine,'customer').driver,{display_name:'Ravi',phone:'9999999999'});
+ assert.deepEqual(publicOrder({...mine,order_status:'completed'},'customer').driver,{display_name:'Ravi'});
+ assert.deepEqual(publicOrder(ready,'customer').driver,{display_name:'Ravi'});
+ assert.deepEqual(publicOrder(mine,'kitchen').driver,{display_name:'Ravi'});
  assert.equal(publicOrder(mine,'customer').assigned_driver,undefined);
  assert.equal(publicOrder(mine,'staff').driver.phone,'9999999999');
  assert.equal(escapeHTML('<img src="x">'), '&lt;img src=&quot;x&quot;&gt;');
@@ -902,6 +906,32 @@ test('PostgreSQL migration and order/payment/RLS lifecycle',async t=>{
   assert.deepEqual([a.payment_method,a.order_status],['cod','awaiting_payment']);
   assert.equal(Number(a.advance_due),Math.ceil(Number(a.total)*0.3));
   await q('update public.checkout_settings set prepay_required=false,partial_payment=false,advance_percent=50,upi_id=null');
+ });
+ await t.test('live tracking: only the assigned driver shares a position, only while on the way, and it is forgotten after',async()=>{
+  const migration=await readFile(new URL('../supabase/migrations/20261221120000_driver_locations.sql',import.meta.url),'utf8');
+  await db.exec(migration);await db.exec(migration); // safe to re-run
+  await q('select public.oms_set_driver_status($1,$2,true,true)',[admin,delivery]);
+  const quote=(await q('insert into public.delivery_quotes(user_id,latitude,longitude,distance_m,fee) values($1,11.62,76.09,2000,40) returning id',[user]))[0].id;
+  const id=(await q('select public.oms_create_order($1,$2,$3,$4,$5,$6) id',[user,crypto.randomUUID(),'e'.repeat(64),JSON.stringify({name:'Test Customer',phone:'9999999999',address:'Blue gate',order_type:'delivery',quote_id:quote}),JSON.stringify([{id:'cod-boundary',quantity:1}]),'whatsapp']))[0].id;
+  const change=(actor,next,cash=false)=>q('select public.oms_change_order($1,$2,$3,$4)',[id,actor,next,cash]);
+  const ping=(driver,lat=11.615,lng=76.085,accuracy=12)=>q('select public.oms_driver_ping($1,$2,$3,$4,$5)',[id,driver,lat,lng,accuracy]);
+  const spot=async()=>(await q('select driver_id,latitude,longitude,accuracy_m from public.driver_locations where order_id=$1',[id]))[0];
+  await change(admin,'confirmed');await change(admin,'preparing');await change(admin,'ready');
+  await q('select public.oms_assign_driver($1,$2,$2)',[id,delivery]);
+  await assert.rejects(ping(delivery),/not on the way/);
+  await change(delivery,'out_for_delivery');
+  await assert.rejects(ping(admin),/not assigned to you/);
+  await assert.rejects(ping(delivery,95,76),/Invalid location/);
+  await ping(delivery);await ping(delivery,11.62,76.09,8);
+  assert.deepEqual(await spot(),{driver_id:delivery,latitude:11.62,longitude:76.09,accuracy_m:8});
+  assert.equal(Number((await q('select count(*) n from public.driver_locations where order_id=$1',[id]))[0].n),1,'one row per order, overwritten');
+  // Nobody but the server reads positions or sends pings.
+  await db.exec('set role authenticated');
+  await assert.rejects(q('select * from public.driver_locations'),/permission denied/);
+  await assert.rejects(ping(delivery),/permission denied/);
+  await db.exec('reset role');
+  await change(delivery,null,true);await change(delivery,'completed');
+  assert.equal(await spot(),undefined,'forgotten once delivered');
  });
  } finally {await db.close();}
 });

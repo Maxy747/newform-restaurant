@@ -119,3 +119,24 @@ export async function pickDeliveryPin({ start = null, maxKm = 6, title = 'Set de
     };
   });
 }
+
+// Customer tracking: a small map with the rider and the delivery pin, updated in place on each refresh.
+// The map fits both points until the customer pans it themselves.
+const liveMaps = new WeakMap();
+export async function showLiveMap(element, { rider, home }) {
+  const L = await loadLeaflet();
+  let live = liveMaps.get(element);
+  if (!live) {
+    const map = L.map(element, { zoomControl: false, attributionControl: true, tap: false });
+    L.tileLayer(TILES.street.url, TILES.street.options).addTo(map);
+    const riderMarker = L.marker([rider.lat, rider.lng], { icon: L.divIcon({ className: '', html: '<span class="live-rider"><i class="fa-solid fa-motorcycle"></i></span>', iconSize: [34, 34], iconAnchor: [17, 17] }), keyboard: false, title: 'Your driver' }).addTo(map);
+    const homeMarker = L.marker([home.lat, home.lng], { icon: L.divIcon({ className: '', html: '<span class="live-home"><i class="fa-solid fa-location-pin"></i></span>', iconSize: [24, 28], iconAnchor: [12, 28] }), keyboard: false, title: 'Delivery pin' }).addTo(map);
+    live = { map, riderMarker, homeMarker, moved: false };
+    map.on('dragstart', () => { live.moved = true; });
+    liveMaps.set(element, live);
+  }
+  live.riderMarker.setLatLng([rider.lat, rider.lng]);
+  live.homeMarker.setLatLng([home.lat, home.lng]);
+  live.map.invalidateSize({ animate: false });
+  if (!live.moved) live.map.fitBounds(L.latLngBounds([[rider.lat, rider.lng], [home.lat, home.lng]]), { padding: [36, 36], maxZoom: 17, animate: false });
+}

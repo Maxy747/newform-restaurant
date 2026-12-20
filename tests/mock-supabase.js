@@ -43,6 +43,7 @@ let drivers = [
 ];
 const withDriver = order => { const d = drivers.find(x => x.id === order.assigned_driver); return { ...order, driver: d ? { display_name: d.name, phone: d.phone } : null }; };
 const events = {};
+const pings = {};
 orders.forEach(order => { events[order.id] = [{ id: 1, event_type: 'order.created', detail: 'Order placed', created_at: order.created_at }]; });
 let tickets = [{ id: uuid(90), order_id: uuid(4), subject: 'Can you add extra mayo?', status: 'open', created_at: iso(20), updated_at: iso(20), ticket_messages: [{ id: 1, author_role: 'customer', message: 'Please add extra mayonnaise and no onions.', created_at: iso(20) }] }];
 let siteTheme = (() => { try { return localStorage.getItem('mock_site_theme') || 'ivory'; } catch { return 'ivory'; } })();
@@ -263,7 +264,16 @@ async function oms(body) {
       if (!order) throw new Error('Order not found or access denied');
       const invoice = r === 'kitchen' || r === 'delivery' ? null : invoices.find(i => i.order_id === order.id);
       const online = (r === 'admin' || r === 'staff') && payments[order.id];
-      return { order: view(order), events: events[order.id] || [], tickets: tickets.filter(t => t.order_id === order.id), invoice: invoice ? { id: invoice.id, invoice_no: invoice.invoice_no } : null, payment: online ? { ...payments[order.id] } : null, refunds: online ? refunds[order.id].map(x => ({ ...x })) : [] };
+      // Live tracking: the rider's last ping (or a made-up spot ~1.8 km out for the seeded order on the way).
+      const driverLocation = order.order_status === 'out_for_delivery' ? (pings[order.id] || { latitude: 11.6255, longitude: 76.0935, accuracy_m: 15, updated_at: iso(0) }) : null;
+      return { order: view(order), events: events[order.id] || [], tickets: tickets.filter(t => t.order_id === order.id), invoice: invoice ? { id: invoice.id, invoice_no: invoice.invoice_no } : null, payment: online ? { ...payments[order.id] } : null, refunds: online ? refunds[order.id].map(x => ({ ...x })) : [], driverLocation };
+    }
+    case 'driver_ping': {
+      const order = orders.find(o => o.id === body.id);
+      if (!order || order.assigned_driver !== 'u1') throw new Error('This delivery is not assigned to you');
+      if (order.order_status !== 'out_for_delivery') throw new Error('This delivery is not on the way');
+      pings[order.id] = { latitude: body.lat, longitude: body.lng, accuracy_m: body.accuracy, updated_at: new Date().toISOString() };
+      return { ok: true };
     }
     case 'refund': {
       if (r !== 'admin') throw new Error('Admin access required');
