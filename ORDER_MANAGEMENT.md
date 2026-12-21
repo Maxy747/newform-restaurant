@@ -78,23 +78,41 @@ Apply `supabase/migrations/20261009150000_counter_billing.sql` after the billing
 - Cancelling an invoiced order (counter or online) automatically issues a full credit note ("Order cancelled"). Return the money at the counter separately.
 - UPI is recorded as its own payment method (`upi`) so cash and UPI totals can be reconciled in Reports.
 
-## Kitchen bill (KOT)
+## Kitchen bill (KOT) and staff bill
 
 No backend changes: it uses the existing order steps.
 
-- **Confirm & send to kitchen** on a new order moves it to Cooking (confirmed, then preparing, in one undoable change) and prints the kitchen bill. Orders that are already confirmed (counter sales, UPI orders after **Payment received**) show **Send to kitchen** instead. Counter sales also get **Send to kitchen** in the "paid" dialog.
-- The kitchen bill is the customer bill's layout without amounts: large order number, order type and table, customer name, time placed, each item with portion and quantity, and the item count. It is printed from the device itself, so it also works offline.
+- **Confirm & send to kitchen** on a new order moves it to Cooking (confirmed, then preparing, in one undoable change) and prints its bills. Orders that are already confirmed (counter sales, UPI orders after **Payment received**) show **Send to kitchen** instead. Counter sales also get **Send to kitchen** in the "paid" dialog.
+- Which bills print depends on the order type (`billsFor` in `printers.js`), one copy each:
+  - **Dine in** and **takeaway**: a kitchen bill on the Kitchen printer and a staff bill on the Staff (counter) printer.
+  - **Delivery**: the kitchen bill only, on the Kitchen printer.
+- The kitchen bill is the customer bill's layout without amounts: large order number, order type and table (or "Takeaway N"), customer name, time placed, each item with portion and quantity, and the item count.
+- The staff bill is the same order with prices: each line's amount, subtotal, GST, delivery charge, total, any advance paid, and either **Paid** or **To collect ₹…**. It is not the GST invoice; that is still **Print bill** / Billing.
+- Both are built on the device itself, so they also print offline. Counter sales rung up offline (`OFF-n`) print the provisional bill on the Staff printer and the kitchen copy on the Kitchen printer.
 - When the food comes back with the bill, **Food arrived · mark cooked** asks staff to match the order number on the paper, then moves the order to Ready.
-- **Reprint kitchen bill** is on the order details while the order is confirmed, cooking or ready.
-- Printing goes through the browser's print dialog. Pick the kitchen printer there once; Chrome remembers it. See "Printers" below for silent printing.
+- **Reprint kitchen bill** (and, for dine in and takeaway, **Reprint staff bill** for admins and staff) is on the order details while the order is confirmed, cooking or ready.
+
+## Takeaway numbers
+
+No backend changes. Takeaway orders (website or counter) are called **Takeaway 1, 2, 3…**, restarting every India day, in the order they were placed. Cancelled ones keep their number, so the rest never shift. The number shows on the order cards, the order details, the counter's "paid" dialog and both bills. It isn't stored: admin and staff screens work it out from the server's list of today's takeaway orders (`takeaway.js`); kitchen screens, which only see active orders, number what they see and never change a number they have shown.
 
 ## Printers (counter PC, Windows)
 
+Each bill goes straight to its own printer with no print window, through **QZ Tray** (free print helper from qz.io). The choice of printers is saved per device (`localStorage`), so set it once on each computer that prints.
+
 1. Install each printer in Windows (Settings → Bluetooth & devices → Printers & scanners → Add device). USB: plug in and install the maker's driver. Network (LAN/Wi-Fi): print the printer's self-test page to read its IP address, then Add device → "The printer that I want isn't listed" → "Add a printer using an IP address", and give that IP a fixed reservation in the router.
-2. Name them clearly, e.g. **Counter printer** and **Kitchen printer**. In each printer's preferences pick 80 mm (or 72 mm) roll paper.
-3. In Chrome, print one kitchen bill and in the dialog set Destination = Kitchen printer, Paper size = 80 mm roll, Margins = None, Scale = 100, Headers and footers = off. Chrome keeps these for the next print.
-4. Customer bills (**Print bill** on the counter, or Billing) go to the Counter printer the same way. Chrome remembers the last printer used, so check the destination when switching between the two.
-5. Silent printing (optional): if Chrome on that PC only ever prints kitchen bills, add `--kiosk-printing` to the end of the Chrome shortcut's Target, set Kitchen printer as the Windows default printer (turn off "Let Windows manage my default printer"), and restart Chrome. Bills then print with no dialog. Don't use it if Chrome also prints customer bills there.
+2. Name them clearly, e.g. **Kitchen printer** and **Counter printer**. In each printer's preferences pick 80 mm (or 72 mm) roll paper and turn on the auto-cut if it has one.
+3. Install **QZ Tray** from https://qz.io/download (Windows installer, free). It starts with Windows and sits in the tray by the clock.
+4. Open the console → **Settings → Printers on this device** → **Connect to QZ Tray**. QZ Tray asks whether to allow the website: choose **Allow**. Without step 7 it asks once each time the console is opened or reloaded.
+5. Pick the **Kitchen printer** and the **Staff (counter) printer**, and the paper width (80 or 58 mm). **Save printers**.
+6. Press **Test print** next to each one. A slip saying "Test print · Kitchen printer" (or Staff) should come out of the right printer with no window.
+7. Optional, to stop QZ Tray asking "Allow": right-click the QZ Tray icon → Advanced → Site Manager → **+** → **Create New**. Paste the certificate (`digital-certificate.txt`) and private key (`private-key.pem`) it creates into **Stop QZ Tray asking "Allow"** in the same Settings card and save. They are kept on that computer only.
+
+If QZ Tray isn't running (or no printer is chosen on that device), the console says **Print helper not connected** in Settings and bills open the browser's print window instead, both bills in one go. Pick the printer there; Chrome remembers the last one used, so check the destination.
+
+Alternative without QZ Tray: add `--kiosk-printing` to the end of the Chrome shortcut's Target and restart Chrome. Everything then prints with no window, but only to the Windows default printer, so kitchen and staff bills can't be split.
+
+Customer GST bills (**Print bill** on the counter, or Billing) still open the invoice page and the print window, as before.
 
 ## End-of-day cash count
 

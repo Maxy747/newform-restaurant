@@ -23,6 +23,7 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.112.4",
     "leaflet": "^1.9.4",
+    "qz-tray": "^2.2.5",
     "vite": "^8.2.2"
   },
   "devDependencies": {

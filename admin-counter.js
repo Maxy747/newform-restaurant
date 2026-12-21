@@ -3,7 +3,7 @@ import { escapeHTML as e, money, orderNumber } from './oms-policy.js';
 import { isOfflineError, OfflineError } from './oms-client.js';
 import { PORTIONS, unitPrice, addToTicket, setQuantity, ticketTotals, ticketItems, changeDue } from './counter-policy.js';
 import { menuPrices } from './admin-policy.js';
-import { provisionalNumber, offlineReceiptHTML } from './counter-policy.js';
+import { provisionalNumber, offlineBillHTML, offlineKitchenHTML } from './counter-policy.js';
 
 const PORTION_SHORT = { quarter: 'Qtr', half: 'Half', full: 'Full' };
 // Tile buttons are narrow, so drop the ".00" on whole-rupee prices.
@@ -14,7 +14,9 @@ const istDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata'
 
 // offline: { store, outbox, userId(), isOffline(), setOffline(bool), flush() } lets a sale go
 // through with no internet: it is saved in the outbox and sent (and invoiced) once back online.
-export function createCounter({ supabase, api, toast, run, ask, billingEnabled, offline, sendToKitchen }) {
+// printParts([{ kind, html }]) prints each slip on this device's kitchen / staff printer (admin.js);
+// takeawayLabel(order) resolves to e.g. "Takeaway 3" for takeaway sales.
+export function createCounter({ supabase, api, toast, run, ask, billingEnabled, offline, sendToKitchen, printParts, takeawayLabel }) {
   const $ = id => document.getElementById(id);
   let lastOffline = null, lastSale = null, menu = [], categories = [], category = '', lines = [], type = 'takeaway', method = 'cash', requestId = crypto.randomUUID(), charging = false, ticketInView = false;
 
@@ -138,18 +140,16 @@ export function createCounter({ supabase, api, toast, run, ask, billingEnabled, 
     offline.flush();
   }
 
-  // Provisional bill printed from the device itself (the invoice page needs the server).
+  // Provisional bill printed from the device itself (the invoice page needs the server): the bill on
+  // the staff printer, the kitchen copy on the kitchen printer.
   function printOffline(entry) {
-    $('offlineReceipt').innerHTML = offlineReceiptHTML(entry.receipt);
-    document.body.classList.add('is-printing-receipt');
-    const done = () => { document.body.classList.remove('is-printing-receipt'); window.removeEventListener('afterprint', done); };
-    window.addEventListener('afterprint', done);
-    window.print();
-    setTimeout(done, 1000);
+    return printParts([{ kind: 'staff', html: offlineBillHTML(entry.receipt) }, { kind: 'kitchen', html: offlineKitchenHTML(entry.receipt) }]);
   }
 
   function showDone(order, invoice) {
-    $('counterDoneTitle').textContent = `Bill ${orderNumber(order)} paid · ${money(order.total)}`;
+    const title = `Bill ${orderNumber(order)} paid · ${money(order.total)}`;
+    $('counterDoneTitle').textContent = title;
+    takeawayLabel?.(order).then(name => { if (name && lastSale === order) $('counterDoneTitle').textContent = `${name} · ${title}`; }).catch(() => {});
     $('counterDoneMessage').textContent = invoice
       ? `Invoice ${invoice.invoice_no}. The order is with the kitchen.`
       : 'The order is with the kitchen. No bill was issued because invoicing is off. An admin can turn it on in Settings → Invoices.';
@@ -193,7 +193,7 @@ export function createCounter({ supabase, api, toast, run, ask, billingEnabled, 
   // On phones the jump bar disappears once the bill itself is on screen, so it never covers Charge.
   new IntersectionObserver(([entry]) => { ticketInView = entry.isIntersecting; renderTicket(); }, { threshold: 0.1 }).observe($('counterTicket'));
   $('ticketJump').onclick = () => $('counterTicket').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  $('counterPrintOffline').onclick = () => { if (lastOffline) printOffline(lastOffline); };
+  $('counterPrintOffline').onclick = run(async () => { if (lastOffline) await printOffline(lastOffline); });
   $('counterKitchen').onclick = run(async () => {
     if (!lastSale) return;
     $('counterKitchen').hidden = true;

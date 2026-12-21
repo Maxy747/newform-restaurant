@@ -4,7 +4,10 @@ import { indexedStore } from './offline-store.js';
 import { createOutbox, applyChanges } from './outbox.js';
 import { escapeHTML as e, money, statusLabel as label, nextStatuses, canClaim, indiaDayRange, stepTimes, orderNumber, orderRef, shopStatus, OPENS_AT, CLOSES_AT } from './oms-policy.js';
 import { BOARD_COLUMNS, groupOrders, findNewOrders, ageLabel, minutesSince, refundSummary, alreadyReached, kitchenStep, entrySteps } from './admin-policy.js';
-import { kitchenBillHTML } from './kitchen-bill.js';
+import { kitchenBillHTML, staffBillHTML } from './kitchen-bill.js';
+import { createPrinter, billsFor, PRINTER_ROLES, readPrinterSettings } from './printers.js';
+import { createPrinterSettings } from './admin-printers.js';
+import { numberTakeaways, takeawayName, istDay, readTakeawayMemo, saveTakeawayMemo } from './takeaway.js';
 import { createMenuAdmin } from './admin-menu.js';
 import { createCounter } from './admin-counter.js';
 import { createCashCount } from './admin-cash.js';
@@ -17,13 +20,15 @@ const THEME_KEY = 'newform_theme_v1';
 const SOUND_KEY = 'newform_admin_sound_v1';
 const FLASH_MS = 3000;
 const ACTIVE_STATUSES = ['new', 'awaiting_payment', 'confirmed', 'preparing', 'ready', 'out_for_delivery'];
-const SECTIONS = { orders: ['admin', 'staff', 'kitchen', 'delivery'], counter: ['admin', 'staff'], menu: ['admin'], tickets: ['admin', 'staff'], drivers: ['admin', 'staff'], reports: ['admin', 'staff'], billing: ['admin', 'staff'], settings: ['admin'], owner: ['admin'] };
+const SECTIONS = { orders: ['admin', 'staff', 'kitchen', 'delivery'], counter: ['admin', 'staff'], menu: ['admin'], tickets: ['admin', 'staff'], drivers: ['admin', 'staff'], reports: ['admin', 'staff'], billing: ['admin', 'staff'], settings: ['admin', 'staff', 'kitchen'], owner: ['admin'] };
 // Tabs the owner can switch off for restaurant admins and staff (Owner → What restaurant admins can use).
 const SECTION_CAP = { counter: 'counter', menu: 'menu', tickets: 'tickets', drivers: 'drivers', reports: 'reports', billing: 'billing' };
 const TYPE_ICON = { delivery: 'fa-motorcycle', takeaway: 'fa-bag-shopping', dine_in: 'fa-chair' };
 const TYPE_LABEL = { delivery: 'Delivery', takeaway: 'Takeaway', dine_in: 'Dine in' };
 const PAYMENT_LABEL = { cod: 'COD', cash: 'Pay at counter', upi: 'UPI', whatsapp: 'WhatsApp', razorpay: 'Online' };
 const typeName = type => TYPE_LABEL[type] || label(type);
+// "Takeaway 3" for takeaway orders (numbered per India day, see takeaway.js), else the order type.
+const whereName = order => order.order_type === 'takeaway' ? takeawayName(order, takeaways) : typeName(order.order_type);
 const paymentName = method => PAYMENT_LABEL[method] || label(method);
 
 const $ = id => document.getElementById(id);
@@ -112,7 +117,8 @@ const allowed = cap => state.config.owner === true || state.config.access?.[cap]
 const can = section => {
   if (!SECTIONS[section]?.includes(state.role)) return false;
   if (section === 'owner') return state.config.owner === true;
-  if (section === 'settings') return state.config.owner === true || ['operations', 'design', 'money'].some(allowed);
+  // Everyone who prints sets this device's printers; the restaurant-wide cards stay admin-only (data-cap).
+  if (section === 'settings') return true;
   if (section === 'menu') return allowed('menu') || allowed('stock');
   return !SECTION_CAP[section] || allowed(SECTION_CAP[section]);
 };
@@ -317,6 +323,7 @@ async function enterConsole({ userId, config }, version, { offline }) {
   if (version !== authVersion) return;
   if (cached?.orders) {
     boardOrders = cached.orders;
+    noteTakeaways(boardOrders);
     net.lastSync = cached.at;
     findNewOrders(seenOrders, boardOrders, false); // these were already announced when they arrived
     primed = true;
@@ -403,7 +410,10 @@ function route() {
   if (section === 'reports') refreshReports().catch(quiet);
   if (section === 'billing') refreshBilling().catch(quiet);
   if (section === 'owner') refreshOwner().catch(quiet);
-  if (section === 'settings') galleryAdmin.open().catch(quiet);
+  if (section === 'settings') {
+    printerSettings.open().catch(quiet);
+    if (adminCan('design')) galleryAdmin.open().catch(quiet);
+  }
 }
 // Background loads: going offline is shown by the offline bar, not a toast per screen.
 function quiet(error) {
@@ -503,7 +513,7 @@ function orderCard(order) {
   const flash = flashAge < FLASH_MS ? ` style="animation-delay:-${flashAge}ms"` : '';
   return `<article class="adm-order${late ? ' is-late' : ''}${order.order_status === 'new' ? ' is-new' : ''}${flash ? ' just-arrived' : ''}${hasUnsent(order.id) ? ' is-pending' : ''}"${flash} data-open="${e(order.id)}" tabindex="0" aria-label="Order ${e(orderNumber(order))}">
     <header><strong class="adm-order-no">${e(orderNumber(order))}</strong><span class="adm-age" title="${e(time(order.created_at))}"><i class="fa-regular fa-clock"></i> ${e(ageLabel(order.created_at))}</span></header>
-    <div class="adm-order-meta"><span><i class="fa-solid ${TYPE_ICON[order.order_type] || 'fa-receipt'}"></i> ${e(typeName(order.order_type))}${order.table_number ? ' · Table ' + e(order.table_number) : ''}</span>${payment}</div>
+    <div class="adm-order-meta"><span><i class="fa-solid ${TYPE_ICON[order.order_type] || 'fa-receipt'}"></i> ${e(whereName(order))}${order.table_number ? ' · Table ' + e(order.table_number) : ''}</span>${payment}</div>
     ${order.customer_name ? `<p class="adm-order-name">${e(order.customer_name)}</p>` : ''}
     ${driverLine(order)}
     ${itemList(order)}
@@ -522,7 +532,7 @@ function driverLine(order) {
 
 function finishedRow(order) {
   order = withPending(order);
-  return `<button type="button" class="adm-row" data-open="${e(order.id)}"><strong>${e(orderNumber(order))}</strong><span>${e(order.customer_name || typeName(order.order_type))}</span><span class="adm-badge adm-badge-${e(order.order_status)}">${e(label(order.order_status))}</span><strong>${money(order.total)}</strong></button>`;
+  return `<button type="button" class="adm-row" data-open="${e(order.id)}"><strong>${e(orderNumber(order))}</strong><span>${e(order.customer_name || whereName(order))}</span><span class="adm-badge adm-badge-${e(order.order_status)}">${e(label(order.order_status))}</span><strong>${money(order.total)}</strong></button>`;
 }
 
 // ---------- live location (riders) ----------
@@ -566,6 +576,8 @@ async function refreshBoard() {
   net.lastSync = new Date().toISOString();
   setOffline(false);
   saveBoard(boardOrders);
+  await updateTakeaways();
+  if (version !== boardVersion) return;
   const fresh = findNewOrders(seenOrders, boardOrders, primed);
   announce(fresh);
   // Only genuinely new arrivals get the slide-in animation, once.
@@ -687,14 +699,14 @@ async function refreshDetail() {
   body.innerHTML = `${offlineCopy ? '<p class="adm-offline-copy"><i class="fa-solid fa-cloud-arrow-down"></i> Offline copy. Payments, invoices, drivers and replies need the internet.</p>' : ''}
     <div class="adm-detail-status"><span class="adm-badge adm-badge-${e(o.order_status)}">${e(label(o.order_status))}</span><span class="adm-muted">Placed ${e(time(o.created_at))} · ${e(ageLabel(o.created_at))} ago · Ref ${e(orderRef(o))}</span></div>
     ${o.order_status === 'cancelled' ? '' : `<ol class="adm-steps">${steps.map((step, index) => `<li class="${index < current ? 'done' : index === current ? 'current' : ''}"><span>${e(label(step))}</span>${reached.has(step) ? `<small>${e(new Date(reached.get(step)).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }))}</small>` : ''}</li>`).join('')}</ol>`}
-    <div class="adm-detail-actions">${actionButtons(o)}${canReprint(o) ? '<button type="button" class="adm-btn" id="kitchenBillBtn"><i class="fa-solid fa-print"></i> Reprint kitchen bill</button>' : ''}${canCash ? '<button type="button" class="adm-btn" id="cashBtn"><i class="fa-solid fa-money-bill-wave"></i> Cash received</button>' : ''}</div>
+    <div class="adm-detail-actions">${actionButtons(o)}${canReprint(o) ? '<button type="button" class="adm-btn" id="kitchenBillBtn"><i class="fa-solid fa-print"></i> Reprint kitchen bill</button>' : ''}${canReprint(o) && isManager() && billsFor(o).includes('staff') ? '<button type="button" class="adm-btn" id="staffBillBtn"><i class="fa-solid fa-print"></i> Reprint staff bill</button>' : ''}${canCash ? '<button type="button" class="adm-btn" id="cashBtn"><i class="fa-solid fa-money-bill-wave"></i> Cash received</button>' : ''}</div>
     <section class="adm-detail-block"><h3>Items</h3>
       <ul class="adm-items">${o.items.map(item => `<li><span>${e(item.quantity)} × ${e(item.name)}${item.portion && item.portion !== 'single' ? ` <small>(${e(item.portion)})</small>` : ''}</span><strong>${money(item.quantity * item.price)}</strong></li>`).join('')}</ul>
       <dl class="adm-totals"><dt>Subtotal</dt><dd>${money(o.subtotal)}</dd><dt>GST</dt><dd>${money(o.tax)}</dd>${o.order_type === 'delivery' ? `<dt>Delivery${o.delivery_distance_m != null ? ` · ${(o.delivery_distance_m / 1000).toFixed(1)} km` : ''}</dt><dd>${money(o.delivery_fee || 0)}</dd>` : ''}<dt class="adm-total">Total</dt><dd class="adm-total">${money(o.total)}</dd></dl>
     </section>
     ${invoiceBlock(o, invoice)}
     ${refundBlock(o, payment, refunds)}
-    <section class="adm-detail-block"><h3>${e(typeName(o.order_type))}</h3>
+    <section class="adm-detail-block"><h3>${e(whereName(o))}</h3>
       ${o.customer_name ? `<p><strong>${e(o.customer_name)}</strong></p>` : ''}
       ${o.phone ? `<p><a class="adm-link" href="tel:${e(o.phone.replace(/[^0-9+]/g, ''))}"><i class="fa-solid fa-phone"></i> ${e(o.phone)}</a></p>` : ''}
       ${o.table_number ? `<p>Table ${e(o.table_number)}</p>` : ''}
@@ -712,7 +724,8 @@ async function refreshDetail() {
     <div id="orderTickets"></div>`;
   body.querySelectorAll('[data-status]').forEach(button => button.onclick = run(() => requestStatus(o, button.dataset.status)));
   if ($('cashBtn')) $('cashBtn').onclick = run(() => requestCash(o));
-  if ($('kitchenBillBtn')) $('kitchenBillBtn').onclick = () => printKitchenBill(o);
+  if ($('kitchenBillBtn')) $('kitchenBillBtn').onclick = () => printBills(o, ['kitchen']).catch(report);
+  if ($('staffBillBtn')) $('staffBillBtn').onclick = () => printBills(o, ['staff']).catch(report);
   if ($('movePinBtn')) $('movePinBtn').onclick = run(() => movePin(o));
   if ($('driverPick')) $('driverPick').onchange = run(async () => {
     const select = $('driverPick'); select.disabled = true;
@@ -958,10 +971,51 @@ function ask({ title, message, choices }) {
 
 const unpaidCash = order => order.payment_status !== 'paid' && order.payment_method !== 'razorpay' && state.role !== 'kitchen';
 
-// Kitchen bill: printed from this device on the printer chosen in the print dialog (see ORDER_MANAGEMENT.md).
+// ---------- printing ----------
+// Sending an order to the kitchen prints its bills (printers.js billsFor): dine in and takeaway get a
+// kitchen bill and a staff bill, delivery the kitchen bill only. Each goes to the printer chosen in
+// Settings → Printers through QZ Tray, with no print window; any bill that can't (no printer chosen
+// on this device, QZ Tray not running) comes up in the browser's print window instead, all together.
 const canReprint = order => ['admin', 'staff', 'kitchen'].includes(state.role) && ['confirmed', 'preparing', 'ready'].includes(order.order_status);
-function printKitchenBill(order) {
-  $('kitchenBill').innerHTML = kitchenBillHTML(order);
+const printer = createPrinter();
+const BILLS = { kitchen: kitchenBillHTML, staff: staffBillHTML };
+let takeaways = readTakeawayMemo(todayIST());
+
+function noteTakeaways(orders, complete = false) {
+  const day = todayIST();
+  takeaways = numberTakeaways(orders, day, readTakeawayMemo(day), { complete });
+  saveTakeawayMemo(day, takeaways);
+}
+
+// Managers number takeaways from the server's full list of today's takeaway orders, fetched only
+// when one on the board has no number yet. Kitchen screens (and offline) number what they can see
+// and never change a number already shown.
+async function updateTakeaways(force = false) {
+  const day = todayIST();
+  const missing = boardOrders.some(order => order.order_type === 'takeaway' && istDay(order.created_at) === day && !takeaways[order.id]);
+  if (isManager() && !net.offline && (force || missing)) {
+    try {
+      const today = indiaDayRange(day), all = [];
+      for (let page = 0; page < 20; page++) {
+        const { orders, count } = await api('list', { mode: 'orders', type: 'takeaway', start: today.start, end: today.end, page });
+        all.push(...orders);
+        if (!orders.length || all.length >= count) break;
+      }
+      return noteTakeaways(all, true);
+    } catch { /* offline or refused: fall back to the board */ }
+  }
+  noteTakeaways(boardOrders);
+}
+
+async function billOrder(order) {
+  if (order.order_type !== 'takeaway') return order;
+  if (!takeaways[order.id]) await updateTakeaways(true);
+  if (!takeaways[order.id]) noteTakeaways([...boardOrders, order]);
+  return { ...order, takeaway_number: takeaways[order.id] || null };
+}
+
+function browserPrint(parts) {
+  $('kitchenBill').innerHTML = parts.join('');
   document.body.classList.add('is-printing-kitchen');
   const done = () => { document.body.classList.remove('is-printing-kitchen'); window.removeEventListener('afterprint', done); };
   window.addEventListener('afterprint', done);
@@ -969,12 +1023,41 @@ function printKitchenBill(order) {
   setTimeout(done, 1000);
 }
 
+// parts: [{ kind: 'kitchen' | 'staff', html }]. Returns the kinds QZ Tray printed.
+async function printParts(parts) {
+  const sent = [], viaBrowser = [];
+  for (const { kind, html } of parts) {
+    try { if (await printer.printTo(kind, html)) { sent.push(kind); continue; } }
+    catch (error) { toast(`${PRINTER_ROLES[kind]}: ${error?.message || error}. Opening the print window instead.`, 'error'); }
+    viaBrowser.push(html);
+  }
+  if (viaBrowser.length) browserPrint(viaBrowser);
+  return sent;
+}
+
+async function printBills(order, kinds = billsFor(order)) {
+  const bill = await billOrder(order);
+  return printParts(kinds.map(kind => ({ kind, html: BILLS[kind](bill) })));
+}
+
+async function testPrint(kind) {
+  const html = `<div class="rcpt"><h1>NEWFORM</h1><p class="rcpt-c">Test print</p><p class="kot-no">${e(PRINTER_ROLES[kind])}</p>
+    <p class="rcpt-c">${e(new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' }))}</p>
+    <p class="rcpt-c">${kind === 'kitchen' ? 'Kitchen bills' : 'Staff bills'} will print here.</p></div>`;
+  const chosen = readPrinterSettings()[kind].name;
+  const sent = await printParts([{ kind, html }]);
+  printerSettings.render();
+  if (sent.length) toast(`Test print sent to ${chosen}`, 'success');
+  else toast(chosen ? 'QZ Tray is not connected, so the test opened the print window.' : 'No printer chosen for this bill yet, so the test opened the print window.', 'error');
+}
+
 async function requestStatus(order, status) {
   order = withPending(order);
   const kitchen = kitchenStep(order, nextStatuses(order, state.role, state.userId));
   if (kitchen?.status === status && kitchen.print) {
-    printKitchenBill(order);
-    return queueChange(order, { status, via: kitchen.via }, `${orderNumber(order)} sent to kitchen · bill printed`);
+    const kinds = billsFor(order);
+    printBills(order, kinds).catch(report);
+    return queueChange(order, { status, via: kitchen.via }, `${orderNumber(order)} sent to kitchen · ${kinds.includes('staff') ? 'kitchen and staff bills' : 'kitchen bill'} printed`);
   }
   if (kitchen?.status === status && kitchen.check) {
     const qty = order.items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
@@ -1320,7 +1403,7 @@ async function loadBillingSettings(version) {
   }
   const available = Boolean(state.billing);
   document.querySelector('#adminNav [data-section="billing"]').hidden = !available || !can('billing');
-  $('billingSettingsCard').hidden = !available;
+  $('billingSettingsCard').hidden = !available || !adminCan('money');
   if (!available && state.section === 'billing') location.hash = '#orders';
   else if (state.section === 'billing') refreshBilling().catch(error => toast(error.message, 'error'));
 }
@@ -1801,8 +1884,10 @@ document.querySelectorAll('dialog').forEach(dialog => {
 const menuAdmin = createMenuAdmin({ supabase, toast, run, api, isAdmin: () => adminCan('menu') || adminCan('stock'), canEdit: () => adminCan('menu') });
 const cashCount = createCashCount({ api, toast, run, ask, todayIST });
 const galleryAdmin = createGalleryAdmin({ supabase, toast, run, ask });
+const printerSettings = createPrinterSettings({ printer, toast, run, testPrint });
 const counter = createCounter({ supabase, api, toast, run, ask, billingEnabled: () => state.billing?.enabled === true,
-  sendToKitchen: order => requestStatus(order, 'preparing'),
+  sendToKitchen: order => requestStatus(order, 'preparing'), printParts,
+  takeawayLabel: async order => order.order_type === 'takeaway' ? whereName(await billOrder(order)) : '',
   offline: { store, outbox, userId: () => state.userId, isOffline: () => net.offline, setOffline, flush: flushOutbox } });
 
 // ---------- boot ----------

@@ -35,7 +35,7 @@
     <a href="#drivers" data-section="drivers" data-roles="admin staff"><i class="fa-solid fa-motorcycle"></i><span>Drivers</span></a>
     <a href="#reports" data-section="reports" data-roles="admin staff"><i class="fa-solid fa-chart-column"></i><span>Reports</span></a>
     <a href="#billing" data-section="billing" data-roles="admin staff"><i class="fa-solid fa-file-invoice"></i><span>Billing</span></a>
-    <a href="#settings" data-section="settings" data-roles="admin"><i class="fa-solid fa-gear"></i><span>Settings</span></a>
+    <a href="#settings" data-section="settings" data-roles="admin staff kitchen"><i class="fa-solid fa-gear"></i><span>Settings</span></a>
     <a href="#owner" data-section="owner" hidden><i class="fa-solid fa-crown"></i><span>Owner</span></a>
   </nav>
 
@@ -254,6 +254,44 @@
 
     <section id="section-settings" class="adm-section" hidden>
       <div class="adm-section-head"><h2>Settings</h2></div>
+      <div class="adm-card" id="printersCard">
+        <div class="adm-setting">
+          <div>
+            <h3>Printers on this device</h3>
+            <p class="adm-muted">Where each bill prints when an order goes to the kitchen. <strong>Dine in</strong> and <strong>takeaway</strong>: a kitchen bill and a staff bill. <strong>Delivery</strong>: the kitchen bill only. Saved on this computer only, so set it once on the counter PC. With the QZ Tray print helper running, bills go straight to these printers with no print window.</p>
+          </div>
+          <span class="adm-chip" id="qzStatus" role="status">Print helper not connected</span>
+        </div>
+        <div class="adm-notice" id="qzHelp">
+          <p><strong>The print helper is not connected</strong>, so bills open the browser's print window instead. <span id="qzError"></span></p>
+          <p>To print with no window: on this computer, install <strong>QZ Tray</strong> (free, from qz.io/download), start it (it sits by the clock), then press <strong>Connect to QZ Tray</strong>. When QZ Tray asks whether to allow this website, choose <strong>Allow</strong> (it asks each time the console opens, unless you add the certificate below).</p>
+          <p>No QZ Tray? Chrome's kiosk printing also skips the window: add <code>--kiosk-printing</code> to the end of the Chrome shortcut's Target and restart Chrome. Everything then prints to the Windows default printer only, so it can't split kitchen and staff bills.</p>
+        </div>
+        <form id="printersForm" class="adm-printers">
+          <div class="adm-printer-row">
+            <label class="adm-grow">Kitchen printer<select id="printer-kitchen"></select></label>
+            <label>Paper<select id="paper-kitchen"><option value="80">80 mm</option><option value="58">58 mm</option></select></label>
+            <button type="button" class="adm-btn" data-test-print="kitchen"><i class="fa-solid fa-print"></i> Test print</button>
+            <small class="adm-muted">Kitchen bill: items and quantities, no prices.</small>
+          </div>
+          <div class="adm-printer-row">
+            <label class="adm-grow">Staff (counter) printer<select id="printer-staff"></select></label>
+            <label>Paper<select id="paper-staff"><option value="80">80 mm</option><option value="58">58 mm</option></select></label>
+            <button type="button" class="adm-btn" data-test-print="staff"><i class="fa-solid fa-print"></i> Test print</button>
+            <small class="adm-muted">Staff bill: items with prices and what to collect.</small>
+          </div>
+          <details class="adm-qz-cert">
+            <summary>Stop QZ Tray asking "Allow" (optional)</summary>
+            <p class="adm-muted">In QZ Tray: right-click its icon → Advanced → Site Manager → + → Create New. Paste the certificate (digital-certificate.txt) and private key (private-key.pem) it makes here. They stay on this computer.</p>
+            <label>Certificate<textarea id="qzCert" rows="3" spellcheck="false" autocomplete="off" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label>
+            <label>Private key<textarea id="qzKey" rows="3" spellcheck="false" autocomplete="off" placeholder="-----BEGIN PRIVATE KEY-----"></textarea></label>
+          </details>
+          <div class="adm-head-actions">
+            <button type="submit" class="adm-btn adm-btn-primary">Save printers</button>
+            <button type="button" class="adm-btn" id="qzConnect"><i class="fa-solid fa-plug"></i> Connect to QZ Tray</button>
+          </div>
+        </form>
+      </div>
       <div data-cap="operations" class="adm-card adm-setting adm-ordering">
         <div>
           <h3>Online ordering</h3>
@@ -539,7 +577,6 @@
     <div class="adm-ask-choices"><button type="button" class="adm-btn" data-close>Close</button></div>
   </dialog>
 
-  <div class="adm-receipt" id="offlineReceipt" aria-hidden="true"></div>
   <div class="adm-receipt" id="kitchenBill" aria-hidden="true"></div>
 
   <dialog id="askDialog" class="adm-ask" aria-labelledby="askTitle">
