@@ -738,6 +738,8 @@ button.adm-dish-tile:active { transform: scale(.98); }
 @media print {
   body.is-printing-receipt > *:not(#offlineReceipt) { display: none !important; }
   body.is-printing-receipt #offlineReceipt { display: block; color: #000; background: #fff; }
+  body.is-printing-kitchen > *:not(#kitchenBill) { display: none !important; }
+  body.is-printing-kitchen #kitchenBill { display: block; color: #000; background: #fff; }
   @page { margin: 4mm; }
   .rcpt { width: 72mm; font: 12px/1.35 ui-monospace, Menlo, Consolas, monospace; }
   .rcpt h1 { font-size: 18px; text-align: center; margin: 0 0 2px; letter-spacing: .1em; }
@@ -751,6 +753,12 @@ button.adm-dish-tile:active { transform: scale(.98); }
   .rcpt-tot { border-top: 1px dashed #000; }
   .rcpt ul { list-style: none; padding: 0; margin: 4px 0; font-size: 14px; }
   .rcpt-kitchen { break-before: page; page-break-before: always; }
+  .kot-no { font-size: 22px; font-weight: 700; text-align: center; margin: 6px 0 2px; }
+  .kot-where { font-size: 14px; font-weight: 700; }
+  .kot-lines { border-top: 1px dashed #000; border-bottom: 1px dashed #000; }
+  .kot-lines th { border-bottom: 1px dashed #000; }
+  .kot-lines td, .kot-lines th { font-size: 14px; padding: 2px 4px 2px 0; color: #000; background: #fff; }
+  .kot-lines td:first-child, .kot-lines th:first-child { width: 6mm; }
 }
 .is-offline .adm-live.is-down span { font-size: 0; }
 .is-offline .adm-live.is-down span::after { content: 'Offline'; font-size: .78rem; }

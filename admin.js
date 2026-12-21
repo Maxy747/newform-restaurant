@@ -3,7 +3,8 @@ import { createOmsApi, isOfflineError } from './oms-client.js';
 import { indexedStore } from './offline-store.js';
 import { createOutbox, applyChanges } from './outbox.js';
 import { escapeHTML as e, money, statusLabel as label, nextStatuses, canClaim, indiaDayRange, stepTimes, orderNumber, orderRef, shopStatus, OPENS_AT, CLOSES_AT } from './oms-policy.js';
-import { BOARD_COLUMNS, groupOrders, findNewOrders, ageLabel, minutesSince, refundSummary, alreadyReached } from './admin-policy.js';
+import { BOARD_COLUMNS, groupOrders, findNewOrders, ageLabel, minutesSince, refundSummary, alreadyReached, kitchenStep, entrySteps } from './admin-policy.js';
+import { kitchenBillHTML } from './kitchen-bill.js';
 import { createMenuAdmin } from './admin-menu.js';
 import { createCounter } from './admin-counter.js';
 import { createCashCount } from './admin-cash.js';
@@ -477,9 +478,12 @@ const upiButton = order => order.order_status === 'awaiting_payment' && order.ad
 
 function actionButtons(order, compact = false) {
   const claim = canClaim(order, state.role, state.userId) ? `<button type="button" class="adm-btn adm-step-btn" data-claim="${e(order.id)}"><i class="fa-solid fa-hand"></i> Take this delivery</button>` : '';
-  return claim + nextStatuses(order, state.role, state.userId).map(status => {
+  const next = nextStatuses(order, state.role, state.userId);
+  const kitchen = kitchenStep(order, next);
+  return claim + next.map(status => {
     const cancel = status === 'cancelled';
     if (compact && cancel) return '';
+    if (kitchen && !cancel) return `<button type="button" class="adm-btn adm-step-btn adm-kitchen-btn" data-order="${e(order.id)}" data-status="${e(kitchen.status)}"><i class="fa-solid ${kitchen.print ? 'fa-receipt' : 'fa-bell-concierge'}"></i> ${e(kitchen.label)}</button>`;
     return `<button type="button" class="adm-btn ${cancel ? 'adm-btn-danger' : 'adm-step-btn'}" data-order="${e(order.id)}" data-status="${e(status)}">${cancel ? 'Cancel order' : 'Mark ' + e(label(status).toLowerCase())}</button>`;
   }).join('');
 }
@@ -647,7 +651,7 @@ async function refreshDetail() {
   body.innerHTML = `${offlineCopy ? '<p class="adm-offline-copy"><i class="fa-solid fa-cloud-arrow-down"></i> Offline copy. Payments, invoices, drivers and replies need the internet.</p>' : ''}
     <div class="adm-detail-status"><span class="adm-badge adm-badge-${e(o.order_status)}">${e(label(o.order_status))}</span><span class="adm-muted">Placed ${e(time(o.created_at))} · ${e(ageLabel(o.created_at))} ago · Ref ${e(orderRef(o))}</span></div>
     ${o.order_status === 'cancelled' ? '' : `<ol class="adm-steps">${steps.map((step, index) => `<li class="${index < current ? 'done' : index === current ? 'current' : ''}"><span>${e(label(step))}</span>${reached.has(step) ? `<small>${e(new Date(reached.get(step)).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }))}</small>` : ''}</li>`).join('')}</ol>`}
-    <div class="adm-detail-actions">${actionButtons(o)}${canCash ? '<button type="button" class="adm-btn" id="cashBtn"><i class="fa-solid fa-money-bill-wave"></i> Cash received</button>' : ''}</div>
+    <div class="adm-detail-actions">${actionButtons(o)}${canReprint(o) ? '<button type="button" class="adm-btn" id="kitchenBillBtn"><i class="fa-solid fa-print"></i> Reprint kitchen bill</button>' : ''}${canCash ? '<button type="button" class="adm-btn" id="cashBtn"><i class="fa-solid fa-money-bill-wave"></i> Cash received</button>' : ''}</div>
     <section class="adm-detail-block"><h3>Items</h3>
       <ul class="adm-items">${o.items.map(item => `<li><span>${e(item.quantity)} × ${e(item.name)}${item.portion && item.portion !== 'single' ? ` <small>(${e(item.portion)})</small>` : ''}</span><strong>${money(item.quantity * item.price)}</strong></li>`).join('')}</ul>
       <dl class="adm-totals"><dt>Subtotal</dt><dd>${money(o.subtotal)}</dd><dt>GST</dt><dd>${money(o.tax)}</dd>${o.order_type === 'delivery' ? `<dt>Delivery${o.delivery_distance_m != null ? ` · ${(o.delivery_distance_m / 1000).toFixed(1)} km` : ''}</dt><dd>${money(o.delivery_fee || 0)}</dd>` : ''}<dt class="adm-total">Total</dt><dd class="adm-total">${money(o.total)}</dd></dl>
@@ -672,6 +676,7 @@ async function refreshDetail() {
     <div id="orderTickets"></div>`;
   body.querySelectorAll('[data-status]').forEach(button => button.onclick = run(() => requestStatus(o, button.dataset.status)));
   if ($('cashBtn')) $('cashBtn').onclick = run(() => requestCash(o));
+  if ($('kitchenBillBtn')) $('kitchenBillBtn').onclick = () => printKitchenBill(o);
   if ($('movePinBtn')) $('movePinBtn').onclick = run(() => movePin(o));
   if ($('driverPick')) $('driverPick').onchange = run(async () => {
     const select = $('driverPick'); select.disabled = true;
@@ -812,16 +817,17 @@ function undoToast(message, onUndo) {
 
 async function sendEntry(entry) {
   if (entry.kind === 'counter') return api('counter_order', { ...entry.payload, soldAt: entry.soldAt });
-  try {
-    if (entry.cash) await api('cash', { id: entry.orderId });
-    if (entry.status) await api('transition', { id: entry.orderId, status: entry.status });
-  } catch (error) {
-    if (isOfflineError(error)) throw error;
-    // Refused: maybe it was done already (another device, or a reply lost on the way back).
-    const current = await api('detail', { id: entry.orderId }).then(detail => detail.order, lookup => { if (isOfflineError(lookup)) throw lookup; return null; });
-    if (alreadyReached(current, entry)) return { already: true };
-    throw error;
-  }
+  // Each step is checked on its own, so a resend after a lost reply skips the steps already done.
+  const step = async (change, call) => {
+    try { await call(); } catch (error) {
+      if (isOfflineError(error)) throw error;
+      // Refused: maybe it was done already (another device, or a reply lost on the way back).
+      const current = await api('detail', { id: entry.orderId }).then(detail => detail.order, lookup => { if (isOfflineError(lookup)) throw lookup; return null; });
+      if (!alreadyReached(current, change)) throw error;
+    }
+  };
+  if (entry.cash) await step({ cash: true }, () => api('cash', { id: entry.orderId }));
+  for (const status of entrySteps(entry)) await step({ status }, () => api('transition', { id: entry.orderId, status }));
   return { ok: true };
 }
 
@@ -849,7 +855,7 @@ async function queueChange(order, change, message) {
     undoNotes.get(prior.id)?.remove(); undoNotes.delete(prior.id);
     await outbox.release(prior.id);
   }
-  const entry = await outbox.add({ kind: 'change', userId: state.userId, orderId: order.id, status: change.status || null, cash: Boolean(change.cash), label: message, holdUntil: Date.now() + UNDO_MS });
+  const entry = await outbox.add({ kind: 'change', userId: state.userId, orderId: order.id, status: change.status || null, via: change.via?.length ? change.via : null, cash: Boolean(change.cash), label: message, holdUntil: Date.now() + UNDO_MS });
   const note = undoToast(message, async () => {
     undoNotes.delete(entry.id);
     if (await outbox.cancel(entry.id)) { toast(`Undone: ${message}`); rerender(); }
@@ -916,8 +922,31 @@ function ask({ title, message, choices }) {
 
 const unpaidCash = order => order.payment_status !== 'paid' && order.payment_method !== 'razorpay' && state.role !== 'kitchen';
 
+// Kitchen bill: printed from this device on the printer chosen in the print dialog (see ORDER_MANAGEMENT.md).
+const canReprint = order => ['admin', 'staff', 'kitchen'].includes(state.role) && ['confirmed', 'preparing', 'ready'].includes(order.order_status);
+function printKitchenBill(order) {
+  $('kitchenBill').innerHTML = kitchenBillHTML(order);
+  document.body.classList.add('is-printing-kitchen');
+  const done = () => { document.body.classList.remove('is-printing-kitchen'); window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  window.print();
+  setTimeout(done, 1000);
+}
+
 async function requestStatus(order, status) {
   order = withPending(order);
+  const kitchen = kitchenStep(order, nextStatuses(order, state.role, state.userId));
+  if (kitchen?.status === status && kitchen.print) {
+    printKitchenBill(order);
+    return queueChange(order, { status, via: kitchen.via }, `${orderNumber(order)} sent to kitchen · bill printed`);
+  }
+  if (kitchen?.status === status && kitchen.check) {
+    const qty = order.items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+    const choice = await ask({ title: `Food for ${orderNumber(order)} is here?`, message: `Check the kitchen bill that came with the food says Order ${orderNumber(order)} (${order.items.length} item${order.items.length === 1 ? '' : 's'}, ${qty} qty). It then moves to Ready.`,
+      choices: [{ label: `Yes, mark ${orderNumber(order)} cooked`, value: 'yes', tone: 'primary' }, { label: 'Go back', value: null }] });
+    if (!choice) return;
+    return queueChange(order, { status }, `${orderNumber(order)} cooked → Ready`);
+  }
   if (status === 'cancelled') {
     const choice = await ask({ title: `Cancel ${orderNumber(order)}?`, message: 'The customer will see this order as cancelled.', choices: [{ label: 'Cancel order', value: 'yes', tone: 'danger' }, { label: 'Keep order', value: null }] });
     if (!choice) return;
@@ -1732,6 +1761,7 @@ const menuAdmin = createMenuAdmin({ supabase, toast, run, api, isAdmin: () => ad
 const cashCount = createCashCount({ api, toast, run, ask, todayIST });
 const galleryAdmin = createGalleryAdmin({ supabase, toast, run, ask });
 const counter = createCounter({ supabase, api, toast, run, ask, billingEnabled: () => state.billing?.enabled === true,
+  sendToKitchen: order => requestStatus(order, 'preparing'),
   offline: { store, outbox, userId: () => state.userId, isOffline: () => net.offline, setOffline, flush: flushOutbox } });
 
 // ---------- boot ----------

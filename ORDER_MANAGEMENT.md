@@ -78,6 +78,24 @@ Apply `supabase/migrations/20261009150000_counter_billing.sql` after the billing
 - Cancelling an invoiced order (counter or online) automatically issues a full credit note ("Order cancelled"). Return the money at the counter separately.
 - UPI is recorded as its own payment method (`upi`) so cash and UPI totals can be reconciled in Reports.
 
+## Kitchen bill (KOT)
+
+No backend changes: it uses the existing order steps.
+
+- **Confirm & send to kitchen** on a new order moves it to Cooking (confirmed, then preparing, in one undoable change) and prints the kitchen bill. Orders that are already confirmed (counter sales, UPI orders after **Payment received**) show **Send to kitchen** instead. Counter sales also get **Send to kitchen** in the "paid" dialog.
+- The kitchen bill is the customer bill's layout without amounts: large order number, order type and table, customer name, time placed, each item with portion and quantity, and the item count. It is printed from the device itself, so it also works offline.
+- When the food comes back with the bill, **Food arrived · mark cooked** asks staff to match the order number on the paper, then moves the order to Ready.
+- **Reprint kitchen bill** is on the order details while the order is confirmed, cooking or ready.
+- Printing goes through the browser's print dialog. Pick the kitchen printer there once; Chrome remembers it. See "Printers" below for silent printing.
+
+## Printers (counter PC, Windows)
+
+1. Install each printer in Windows (Settings → Bluetooth & devices → Printers & scanners → Add device). USB: plug in and install the maker's driver. Network (LAN/Wi-Fi): print the printer's self-test page to read its IP address, then Add device → "The printer that I want isn't listed" → "Add a printer using an IP address", and give that IP a fixed reservation in the router.
+2. Name them clearly, e.g. **Counter printer** and **Kitchen printer**. In each printer's preferences pick 80 mm (or 72 mm) roll paper.
+3. In Chrome, print one kitchen bill and in the dialog set Destination = Kitchen printer, Paper size = 80 mm roll, Margins = None, Scale = 100, Headers and footers = off. Chrome keeps these for the next print.
+4. Customer bills (**Print bill** on the counter, or Billing) go to the Counter printer the same way. Chrome remembers the last printer used, so check the destination when switching between the two.
+5. Silent printing (optional): if Chrome on that PC only ever prints kitchen bills, add `--kiosk-printing` to the end of the Chrome shortcut's Target, set Kitchen printer as the Windows default printer (turn off "Let Windows manage my default printer"), and restart Chrome. Bills then print with no dialog. Don't use it if Chrome also prints customer bills there.
+
 ## End-of-day cash count
 
 Apply `supabase/migrations/20261009180000_cash_counts.sql` after the counter migration, then deploy `oms-api`. It can be re-run safely.

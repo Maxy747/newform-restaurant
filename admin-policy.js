@@ -108,3 +108,15 @@ export function alreadyReached(order, change) {
   const at = STEP_ORDER.indexOf(order.order_status), target = STEP_ORDER.indexOf(change.status);
   return at >= 0 && target >= 0 && at > target;
 }
+
+// Kitchen bill flow: confirming a new order sends it straight to the kitchen (Cooking) with a printed
+// bill, and the food coming back with that bill marks it cooked (Ready). `next` = nextStatuses(...).
+export function kitchenStep(order, next) {
+  if (order.order_status === 'new' && next.includes('confirmed')) return { status: 'preparing', via: ['confirmed'], label: 'Confirm & send to kitchen', print: true };
+  if (order.order_status === 'confirmed' && next.includes('preparing')) return { status: 'preparing', via: [], label: 'Send to kitchen', print: true };
+  if (order.order_status === 'preparing' && next.includes('ready')) return { status: 'ready', via: [], label: 'Food arrived · mark cooked', check: true };
+  return null;
+}
+
+// The order steps an outbox entry sends, in order: any steps it passes through, then its target.
+export const entrySteps = entry => entry.status ? [...(entry.via || []), entry.status] : [];
