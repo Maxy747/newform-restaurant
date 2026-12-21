@@ -139,7 +139,6 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   // Staff who just signed in here go straight to the admin console.
   if(staffLoginRedirect&&user){staffLoginRedirect=false;if(staff()){location.assign('admin.html');return;}}
   fillCheckout();
-  $('ordersBtn').hidden=!staff();
   syncDeliveryText();
   onStaffChange(staff(),config.siteTheme,config.stockTag,config.siteUi,config.splashStyle,config.sitePages);
   if(user)channel=supabase.channel('newform-orders-'+user.id).on('postgres_changes',{event:'*',schema:'public',table:'order_signals'},()=>{

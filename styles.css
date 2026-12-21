@@ -1721,7 +1721,6 @@ body:has(.cart-drawer.active) .mobile-cart-cta { display: none; }
 .track-live span { width: 8px; height: 8px; border-radius: 50%; background: #34c08a; animation: track-pulse 1.6s ease-in-out infinite; }
 .track-help { font-size: .82rem; color: var(--text-muted); }
 .track-help a { color: var(--gold-primary); font-weight: 700; }
-.admin-link-btn { padding: 8px 16px; text-decoration: none; }
 .delivery-off-note { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; border: 1px solid #f59e0b55; background: #f59e0b14; color: var(--text-main); font-size: .85rem; font-weight: 600; }
 .delivery-off-note[hidden] { display: none; }
 .admin-link-btn[hidden] { display: none; }
@@ -2485,15 +2484,6 @@ html.lightbox-open { overflow: hidden; }
   .lightbox[open] { animation: none; }
 }
 
-/* Staff header on phones: ADMIN shrinks to an icon button and, on narrow screens,
-   the NEWFORM wordmark gives way so the extra staff buttons never push the page wide. */
-@media (max-width: 768px) {
-  .admin-link-btn { width: 40px; height: 40px; padding: 0; justify-content: center; border-radius: 50%; }
-  .admin-link-label { display: none; }
-}
-@media (max-width: 369px) {
-  .header:has(#ordersBtn:not([hidden])) .brand-text { display: none; }
-}
 
 /* ---------- Ivory palette (staff only) ----------
    Warm ivory / champagne beige with coffee-brown text and accents, layered on the light
