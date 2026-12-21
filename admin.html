@@ -90,6 +90,10 @@
           <label class="adm-grow">Search<input id="histSearch" placeholder="Order number (e.g. 12), customer name or full order ID"></label>
           <button type="submit" class="adm-btn adm-btn-primary">Search</button>
         </form>
+        <form id="monthExport" class="adm-filters adm-month-export">
+          <label>Download a month of orders<input type="month" id="exportMonth" required></label>
+          <button type="submit" class="adm-btn" id="exportMonthBtn"><i class="fa-solid fa-file-csv"></i> Download month</button>
+        </form>
         <div id="historyList" class="adm-list"></div>
         <div class="adm-pager"><button type="button" class="adm-btn" id="histPrev">Previous</button><span id="histPage"></span><button type="button" class="adm-btn" id="histNext">Next</button></div>
       </div>
