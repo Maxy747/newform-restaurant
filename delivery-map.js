@@ -16,6 +16,38 @@ export function pinStatus(pin, maxKm) {
   return { metres, outside: metres > maxKm * 1000 };
 }
 
+// Words for a pin we can't deliver to. distanceKm is the road distance when the server measured it,
+// otherwise the straight line (then "at least", since the road is never shorter).
+export function outOfRangeText(distanceKm, maxKm, byRoad = true) {
+  const away = Number.isFinite(distanceKm) ? `${byRoad ? 'about' : 'at least'} ${distanceKm.toFixed(1)} km away${byRoad ? ' by road' : ''}` : 'outside our delivery area';
+  return `Sorry, you are ${away}. We deliver within ${maxKm} km by road. You can still order Takeaway.`;
+}
+
+// Reads a "too far" error from the server ("… about 7.2 km away by road … within 6 km by road only.").
+// Returns null for any other error.
+export function rangeError(message) {
+  const text = String(message || '');
+  const limit = text.match(/within ([\d.]+) km by road/);
+  if (!limit) return null;
+  const away = text.match(/about ([\d.]+) km away/);
+  return { maxKm: Number(limit[1]), distanceKm: away ? Number(away[1]) : null };
+}
+
+// One GPS reading, only ever after the customer (or rider) taps a button. Resolves {lat,lng,accuracy};
+// rejects with a friendly message and .code ('blocked' | 'unavailable').
+export function currentLocation() {
+  return new Promise((resolve, reject) => {
+    const fail = (code, message) => reject(Object.assign(new Error(message), { code }));
+    if (!navigator.geolocation) return fail('unavailable', 'Location is not available on this device. Set your pin on the map instead.');
+    navigator.geolocation.getCurrentPosition(
+      position => resolve({ lat: Number(position.coords.latitude.toFixed(6)), lng: Number(position.coords.longitude.toFixed(6)), accuracy: position.coords.accuracy }),
+      error => error.code === 1
+        ? fail('blocked', 'Location is blocked for this site. Set your pin on the map instead.')
+        : fail('unavailable', 'Couldn’t find your location. Set your pin on the map instead.'),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+  });
+}
+
 export const navigateUrl = (lat, lng) => `https://www.google.com/maps/dir/?api=1&destination=${Number(lat)},${Number(lng)}&travelmode=two-wheeler`;
 export const pinUrl = (lat, lng) => `https://www.google.com/maps?q=${Number(lat)},${Number(lng)}`;
 
@@ -50,9 +82,9 @@ let dialog = null, map = null, layers = null, active = 'street', range = null;
 
 /**
  * Opens the picker. Resolves with {lat,lng} on confirm, or null if closed.
- * @param {{start?:{lat:number,lng:number}|null, maxKm?:number, title?:string, confirmLabel?:string}} options
+ * @param {{start?:{lat:number,lng:number}|null, maxKm?:number, title?:string, confirmLabel?:string, hint?:string|null}} options
  */
-export async function pickDeliveryPin({ start = null, maxKm = 6, title = 'Set delivery pin', confirmLabel = 'Confirm pin' } = {}) {
+export async function pickDeliveryPin({ start = null, maxKm = 6, title = 'Set delivery pin', confirmLabel = 'Confirm pin', hint = null } = {}) {
   const L = await loadLeaflet();
   if (!dialog) dialog = buildDialog();
   const $ = name => dialog.querySelector(`[data-pin-${name}]`);
@@ -74,8 +106,9 @@ export async function pickDeliveryPin({ start = null, maxKm = 6, title = 'Set de
   map.invalidateSize({ animate: false });
   view();
 
-  const status = $('status'), confirm = $('confirm'), hint = $('hint');
-  hint.textContent = 'Move the map so the pin sits on your gate or building.';
+  const hintText = hint, status = $('status'), confirm = $('confirm');
+  hint = $('hint');
+  hint.textContent = hintText || 'Move the map so the pin sits on your gate or building.';
   const update = () => {
     const centre = map.getCenter();
     const { metres, outside } = pinStatus({ lat: centre.lat, lng: centre.lng }, maxKm);
@@ -92,15 +125,13 @@ export async function pickDeliveryPin({ start = null, maxKm = 6, title = 'Set de
   };
   $('layer').onclick = () => setLayer(active === 'street' ? 'satellite' : 'street');
   $('locate').onclick = () => {
-    if (!navigator.geolocation) { hint.textContent = 'Location is not available here. Move the map by hand.'; return; }
     const button = $('locate'); button.disabled = true; hint.textContent = 'Finding your location…';
-    navigator.geolocation.getCurrentPosition(position => {
-      button.disabled = false; hint.textContent = 'Check the pin is on your gate. Move the map if not.';
-      map.setView([position.coords.latitude, position.coords.longitude], 18);
+    currentLocation().then(spot => {
+      hint.textContent = 'Check the pin is on your gate. Move the map if not.';
+      map.setView([spot.lat, spot.lng], 18);
     }, error => {
-      button.disabled = false;
-      hint.textContent = error.code === 1 ? 'Location is blocked for this site. Move the map by hand instead.' : 'Couldn’t find your location. Move the map by hand instead.';
-    }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+      hint.textContent = error.message.replace('Set your pin on the map instead.', 'Move the map by hand instead.');
+    }).finally(() => { button.disabled = false; });
   };
 
   return new Promise(resolve => {
