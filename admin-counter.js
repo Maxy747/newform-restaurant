@@ -14,9 +14,9 @@ const istDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata'
 
 // offline: { store, outbox, userId(), isOffline(), setOffline(bool), flush() } lets a sale go
 // through with no internet: it is saved in the outbox and sent (and invoiced) once back online.
-export function createCounter({ supabase, api, toast, run, ask, billingEnabled, offline }) {
+export function createCounter({ supabase, api, toast, run, ask, billingEnabled, offline, sendToKitchen }) {
   const $ = id => document.getElementById(id);
-  let lastOffline = null, menu = [], categories = [], category = '', lines = [], type = 'takeaway', method = 'cash', requestId = crypto.randomUUID(), charging = false, ticketInView = false;
+  let lastOffline = null, lastSale = null, menu = [], categories = [], category = '', lines = [], type = 'takeaway', method = 'cash', requestId = crypto.randomUUID(), charging = false, ticketInView = false;
 
   // The live menu, saved on the device for offline sales; offline, the last saved copy.
   async function loadMenu() {
@@ -132,6 +132,7 @@ export function createCounter({ supabase, api, toast, run, ask, billingEnabled, 
     $('counterDoneTitle').textContent = `Bill ${provisional} paid · ${money(totals.total)} · saved offline`;
     $('counterDoneMessage').textContent = 'No internet, so this sale is saved on this device. Print the bill and give the kitchen its copy: the kitchen screen gets it when the internet is back, and the GST invoice is issued then.';
     $('counterPrint').hidden = true;
+    $('counterKitchen').hidden = true;
     $('counterPrintOffline').hidden = false;
     $('counterDoneDialog').showModal();
     offline.flush();
@@ -153,6 +154,9 @@ export function createCounter({ supabase, api, toast, run, ask, billingEnabled, 
       ? `Invoice ${invoice.invoice_no}. The order is with the kitchen.`
       : 'The order is with the kitchen. No bill was issued because invoicing is off. An admin can turn it on in Settings → Invoices.';
     $('counterPrintOffline').hidden = true;
+    // Counter sales arrive confirmed: this prints the kitchen bill and moves the order to Cooking.
+    lastSale = order;
+    $('counterKitchen').hidden = !sendToKitchen || order.order_status !== 'confirmed';
     $('counterPrint').hidden = !invoice;
     if (invoice) $('counterPrint').href = `invoice.html?order=${encodeURIComponent(order.id)}&paper=receipt&print=1`;
     $('counterDoneDialog').showModal();
@@ -190,6 +194,11 @@ export function createCounter({ supabase, api, toast, run, ask, billingEnabled, 
   new IntersectionObserver(([entry]) => { ticketInView = entry.isIntersecting; renderTicket(); }, { threshold: 0.1 }).observe($('counterTicket'));
   $('ticketJump').onclick = () => $('counterTicket').scrollIntoView({ behavior: 'smooth', block: 'start' });
   $('counterPrintOffline').onclick = () => { if (lastOffline) printOffline(lastOffline); };
+  $('counterKitchen').onclick = run(async () => {
+    if (!lastSale) return;
+    $('counterKitchen').hidden = true;
+    await sendToKitchen(lastSale);
+  });
   $('counterNew').onclick = () => { $('counterDoneDialog').close(); $('counterSearch').focus(); };
 
   // Save the menu in the background at sign-in, so the first offline sale doesn't depend on
