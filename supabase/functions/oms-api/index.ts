@@ -335,7 +335,14 @@ async function handle(req:Request):Promise<Response>{
     const rows=await db.from('refunds').select('id,request_id,amount_paise,reason,status,razorpay_refund_id,failure_reason,created_at').eq('order_id',order.id).order('created_at');
     if(!rows.error) refunds=rows.data;
    }
-   return json({order:publicOrder(order,role),events,tickets,invoice:issued&&!issued.error?issued.data:null,payment,refunds});
+   // Live tracking: the driver's last position while the order is on the way, if sent in the last 10 minutes.
+   // Ignores a missing driver_locations table so tracking keeps working before that migration.
+   let driverLocation=null;
+   if(order.order_status==='out_for_delivery') {
+    const row=await db.from('driver_locations').select('latitude,longitude,accuracy_m,updated_at').eq('order_id',order.id).maybeSingle();
+    if(!row.error&&row.data&&Date.now()-Date.parse(row.data.updated_at)<10*60*1000) driverLocation=row.data;
+   }
+   return json({order:publicOrder(order,role),events,tickets,invoice:issued&&!issued.error?issued.data:null,payment,refunds,driverLocation});
   }
   if(body.action==='invoice') {
    if(!manager) await access(order.id,false); // kitchen and drivers only get invoices for their own orders
@@ -363,6 +370,14 @@ async function handle(req:Request):Promise<Response>{
    if(!Number.isFinite(lat)||!Number.isFinite(lng)) throw new Error('Choose a valid delivery location');
    await rpc('oms_move_delivery_pin',{p_id:order.id,p_actor:userId,p_lat:lat,p_lng:lng});
    console.info('order.pin_moved',{id:order.id});
+   return json({ok:true});
+  }
+  // The assigned driver's phone sends its position about every 15 s while the order is on the way.
+  if(body.action==='driver_ping') {
+   if(!userId||order.assigned_driver!==userId) return json({error:'This delivery is not assigned to you'},403);
+   const lat=Number(body.lat),lng=Number(body.lng),accuracy=Number(body.accuracy);
+   if(!Number.isFinite(lat)||!Number.isFinite(lng)) throw new Error('Invalid location');
+   await rpc('oms_driver_ping',{p_order:order.id,p_driver:userId,p_lat:lat,p_lng:lng,p_accuracy:Number.isFinite(accuracy)&&accuracy>=0?Math.min(accuracy,100000):null});
    return json({ok:true});
   }
   if(body.action==='assign') {

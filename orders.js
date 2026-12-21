@@ -1,12 +1,13 @@
 import {supabase as defaultSupabase,isSupabaseConfigured as defaultConfigured} from './supabaseClient.js';
-import {escapeHTML as e,money,statusLabel as label,hasDeliveryDetails,cashOption,stepTimes,trackingCopy,orderNumber,orderRef,shopStatus} from './oms-policy.js';
+import {escapeHTML as e,money,statusLabel as label,hasDeliveryDetails,cashOption,stepTimes,trackingCopy,orderNumber,orderRef,shopStatus,deliveryEta} from './oms-policy.js';
+import {straightMetres} from './supabase/functions/_shared/delivery.js';
 import {createOmsApi} from './oms-client.js';
 import logoSrc from './assets/newform-logo-splash.webp';
 
 export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAll,onStaffChange=()=>{},supabase=defaultSupabase,isSupabaseConfigured=defaultConfigured}) {
  let role='customer',profile=null,channel=null,poll=null,detailId=null,detailVersion=0;
  let config={payments:false,testMode:true},placing=false,paying=false,addressEditing=false,methodChosen=false,staffLoginRedirect=false;
- let historyPage=0,realtimeTimer;
+ let historyPage=0,realtimeTimer,liveMapEl=null;
  const lastStatus=new Map();
  // deliveryPin is where the rider goes (a map pin); deliveryQuote is the server's road-distance fee for it.
  let deliveryQuote=null,quoteVersion=0,deliveryPin=null,lastPin=null;
@@ -421,7 +422,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
  }
  async function refreshDetail() {
   const id=detailId,version=++detailVersion;
-  const {order:o,events,tickets,invoice}=await api('detail',{id,token:tokenFor(id)});
+  const {order:o,events,tickets,invoice,driverLocation}=await api('detail',{id,token:tokenFor(id)});
   if(detailId!==id||version!==detailVersion||!$('orderDetailState'))return;
   const previous=lastStatus.get(o.id);lastStatus.set(o.id,o.order_status);
   const [headline,subline]=trackingCopy(o);
@@ -437,6 +438,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   const live=!['completed','cancelled'].includes(o.order_status);
   $('orderDetailState').innerHTML=`<section class="track-hero track-${e(o.order_status)}"><i class="fa-solid ${icon}" aria-hidden="true"></i><div><h3>${e(headline)}</h3><p>${e(subline)}</p></div></section>
    ${o.order_status==='cancelled'?'':`<ol class="track-steps">${steps.map((s,i)=>`<li class="${i<index?'done':i===index?'current':''}"><span>${e(label(s))}</span><small>${times.has(s)&&i<=index?e(clock(times.get(s))):''}</small></li>`).join('')}</ol>`}
+   ${o.order_status==='out_for_delivery'?driverCard(o,times,driverLocation):''}
    ${o.payment_method==='whatsapp'&&live?'<div class="track-whatsapp"><p>Want to confirm on WhatsApp too? Your order is already saved.</p><a id="sendWhatsAppOrder" class="btn-minimal" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-whatsapp"></i> SEND ON WHATSAPP</a></div>':''}
    ${o.order_status==='awaiting_payment'&&o.advance_method==='upi'&&live?upiBox(o):''}
    ${((o.payment_method==='razorpay'&&!['paid','refunded'].includes(o.payment_status))||(o.advance_method==='razorpay'&&o.order_status==='awaiting_payment'))&&live?'<button id="payOrderBtn" class="btn-minimal btn-primary-minimal">PAY / RETRY PAYMENT</button>':''}
@@ -448,6 +450,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
    <section class="track-card"><h4>${e(label(o.order_type).toUpperCase())}</h4><p>${e(o.customer_name||'')}${o.phone?' · '+e(o.phone):''}${o.table_number?'<br>Table '+e(o.table_number):''}${o.delivery_address?'<br>'+e(o.delivery_address):''}</p></section>
    ${live?'<p class="track-live"><span></span> Updates automatically while this screen is open</p>':''}
    <p class="track-help">Questions? Call <a href="tel:7593881112">7593 881 112</a></p>`;
+  placeLiveMap(o,driverLocation);
   if($('payOrderBtn'))$('payOrderBtn').onclick=run(()=>pay(o));
   if($('sendWhatsAppOrder'))$('sendWhatsAppOrder').href='https://wa.me/917593881112?text='+encodeURIComponent(`NEWFORM ORDER ${orderNumber(o)} (Ref ${orderRef(o)})\n${o.items.map(i=>`${i.quantity} × ${i.name} (${i.portion||'single'})`).join('\n')}\nTotal: ${money(o.total)}\n${o.customer_name}, ${o.phone}\n${o.delivery_address||label(o.order_type)}${o.delivery_latitude!=null&&o.delivery_longitude!=null?`\nPin: https://www.google.com/maps?q=${Number(o.delivery_latitude)},${Number(o.delivery_longitude)}`:''}`);
   // Keep unsent messages and keyboard focus intact during realtime refreshes.
@@ -459,6 +462,30 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
    event.preventDefault();const button=form.querySelector('button');if(button.disabled)return;button.disabled=true;
    try{const fields=new FormData(form);await api('ticket',{id,token:tokenFor(id),ticketId:form.dataset.ticket,subject:fields.get('subject'),message:fields.get('message'),status:fields.get('status')});form.reset();button.blur();await refreshDetail();toast('Your ticket has been updated.');}catch(error){toast(error.message);}finally{button.disabled=false;}
   });
+ }
+ // On the way: who is bringing it, a Call button, how far away they are and roughly when they arrive.
+ function driverCard(o,times,spot) {
+  const name=o.driver?.display_name,phone=o.driver?.phone?String(o.driver.phone).replace(/[^0-9+]/g,''):'';
+  const home=Number.isFinite(o.delivery_latitude)&&Number.isFinite(o.delivery_longitude)?[o.delivery_longitude,o.delivery_latitude]:null;
+  const metres=spot&&home?straightMetres([spot.longitude,spot.latitude],home):null;
+  const eta=deliveryEta({outAt:times.get('out_for_delivery'),distanceM:o.delivery_distance_m,driverMetres:metres});
+  const seen=spot?Math.max(0,Math.round((Date.now()-Date.parse(spot.updated_at))/60000)):null;
+  const away=metres==null?'':metres<150?'Your driver is almost there':`Driver is ${(metres/1000).toFixed(1)} km away`;
+  const lines=[eta!=null?(metres!=null&&metres<150?'Arriving now':`Arriving in about ${eta} min`):null,away?`${away}${seen>=2?` · last seen ${seen} min ago`:''}`:null].filter(Boolean);
+  return `<section class="track-driver"><div class="track-driver-head"><span class="track-driver-icon" aria-hidden="true"><i class="fa-solid fa-motorcycle"></i></span>
+   <div><strong>${e(name||'Your delivery partner')}</strong><small>${name?'Your delivery partner':'On the way to you'}</small></div>
+   ${phone?`<a class="btn-minimal track-call" href="tel:${e(phone)}"><i class="fa-solid fa-phone"></i> Call</a>`:''}</div>
+   ${lines.length?`<p class="track-eta">${lines.map(e).join('<br>')}</p>`:''}
+   ${metres!=null?'<div data-live-map></div>':''}</section>`;
+ }
+ // The map element survives the 10-second refreshes (re-rendering would reload it), so it is moved
+ // into each new render instead of rebuilt.
+ function placeLiveMap(o,spot) {
+  const slot=document.querySelector('#orderDetailState [data-live-map]');
+  if(!slot||!spot)return;
+  if(!liveMapEl)liveMapEl=Object.assign(document.createElement('div'),{className:'live-map'});
+  slot.replaceWith(liveMapEl);
+  pinPicker().then(({showLiveMap})=>showLiveMap(liveMapEl,{rider:{lat:spot.latitude,lng:spot.longitude},home:{lat:o.delivery_latitude,lng:o.delivery_longitude}})).catch(()=>{liveMapEl.hidden=true;});
  }
  async function loadRazorpay() {
   if(window.Razorpay)return;

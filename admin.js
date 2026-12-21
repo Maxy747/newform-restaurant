@@ -10,6 +10,7 @@ import { createCounter } from './admin-counter.js';
 import { createCashCount } from './admin-cash.js';
 import { createGalleryAdmin } from './admin-gallery.js';
 import { pickDeliveryPin, navigateUrl, pinUrl } from './delivery-map.js';
+import { createLocationSharer, locationAllowed } from './live-location.js';
 import { GSTIN, normalizeBillingSettings, placeOfSupply, financialYear, billingRange, invoicesCSV, creditedTotal, needsCreditNote, rupees2, billDate } from './billing.js';
 
 const THEME_KEY = 'newform_theme_v1';
@@ -27,6 +28,9 @@ const paymentName = method => PAYMENT_LABEL[method] || label(method);
 
 const $ = id => document.getElementById(id);
 const api = createOmsApi(supabase, isSupabaseConfigured);
+// Rider's live location for customer tracking (see "live location" below).
+const sharer = createLocationSharer({ api, onChange: () => renderShareBar() });
+let autoShareTried = false;
 const state = { role: null, userId: null, config: {}, section: 'orders', ordersView: 'board', historyPage: 0, detailId: null, reportDays: 1, drivers: [], me: null, billing: null, billPage: 0 };
 const seenOrders = new Set();
 let primed = false, arrivedAt = new Map(), boardOrders = [], lastBoardHTML = '', channel = null, pollTimer = null, refreshTimer = null, boardVersion = 0, detailVersion = 0, authVersion = 0;
@@ -250,6 +254,7 @@ async function offlineIdentity(userId) {
 async function evaluateSession(session) {
   const version = ++authVersion;
   state.role = null;
+  sharer.setOrders([]); autoShareTried = false;
   if (!isSupabaseConfigured) return showGate('The ordering backend is not configured for this build.');
   if (!session) {
     // Offline with an expired token: carry on as the last signed-in user until the internet returns.
@@ -520,6 +525,36 @@ function finishedRow(order) {
   return `<button type="button" class="adm-row" data-open="${e(order.id)}"><strong>${e(orderNumber(order))}</strong><span>${e(order.customer_name || typeName(order.order_type))}</span><span class="adm-badge adm-badge-${e(order.order_status)}">${e(label(order.order_status))}</span><strong>${money(order.total)}</strong></button>`;
 }
 
+// ---------- live location (riders) ----------
+// While a rider has a delivery on the way, their position goes to the customer's tracking screen.
+function myDeliveriesOnTheWay() {
+  if (!state.userId) return [];
+  return boardOrders.map(withPending).filter(order => order.order_type === 'delivery' && order.assigned_driver === state.userId && order.order_status === 'out_for_delivery').map(order => order.id);
+}
+function syncLocationSharing() {
+  sharer.setOrders(myDeliveriesOnTheWay());
+  // After a reload, carry on sharing without a prompt if location is already allowed for this site.
+  if (!sharer.sharing() && myDeliveriesOnTheWay().length && !autoShareTried) {
+    autoShareTried = true;
+    locationAllowed().then(allowed => { if (allowed) sharer.start(); });
+  }
+  renderShareBar();
+}
+function renderShareBar() {
+  const bar = $('shareBar');
+  if (!bar) return;
+  const waiting = myDeliveriesOnTheWay().length;
+  bar.hidden = !waiting;
+  if (!waiting) return;
+  const problem = sharer.problem();
+  bar.classList.toggle('is-on', sharer.sharing() && !problem);
+  bar.innerHTML = sharer.sharing()
+    ? `<i class="fa-solid fa-location-arrow"></i><span>${e(problem || 'Sharing your live location with the customer. Keep this screen open while you ride.')}</span>`
+    : `<i class="fa-solid fa-location-crosshairs"></i><span>${e(problem || 'Let the customer see you coming.')}</span><button type="button" class="adm-btn adm-btn-primary" id="shareLocationBtn">Share live location</button>`;
+  const button = $('shareLocationBtn');
+  if (button) button.onclick = () => sharer.start();
+}
+
 const boardKey = () => 'board:' + state.userId;
 const detailKey = id => 'detail:' + id;
 
@@ -559,6 +594,7 @@ async function saveBoard(orders) {
 function renderBoard() {
   const { columns, finished } = groupOrders(boardOrders.map(withPending));
   setNewCount(columns.new.filter(order => order.order_status === 'new').length);
+  syncLocationSharing();
   if (state.section !== 'orders' || state.ordersView !== 'board') return;
   // Delivery staff only act on ready / out-for-delivery orders; kitchen never sees out-for-delivery.
   const visible = BOARD_COLUMNS.filter(column => state.role === 'delivery' ? ['ready', 'out'].includes(column.key) : state.role === 'kitchen' ? column.key !== 'out' : true);
@@ -958,6 +994,11 @@ async function requestStatus(order, status) {
       choices: [{ label: `Yes, ${money(cashDue(order))} received`, value: 'paid', tone: 'primary' }, { label: 'Not yet, complete anyway', value: 'unpaid' }, { label: 'Go back', value: null }] });
     if (!choice) return;
     return queueChange(order, { status, cash: choice === 'paid' }, `${orderNumber(order)} completed · ${choice === 'paid' ? 'paid' : 'unpaid'}`);
+  }
+  // The rider's own tap on "out for delivery" starts sharing their location for this order.
+  if (status === 'out_for_delivery' && order.assigned_driver === state.userId) {
+    sharer.setOrders([...myDeliveriesOnTheWay(), order.id]);
+    sharer.start();
   }
   return queueChange(order, { status }, `${orderNumber(order)} → ${label(status)}`);
 }

@@ -22,3 +22,9 @@
 .pin-confirm { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 13px; border: 0; border-radius: 12px; background: #1d1d1f; color: #fff; font-size: .9rem; font-weight: 700; letter-spacing: .03em; cursor: pointer; }
 .pin-confirm:disabled { background: #b9b9bf; cursor: not-allowed; }
 .pin-dialog .leaflet-control-attribution { font-size: 10px; }
+
+/* Customer tracking: the rider and the delivery pin on a small map (showLiveMap). */
+.live-map { height: 190px; border-radius: 12px; overflow: hidden; background: #e8e6df; }
+.live-map .leaflet-control-attribution { font-size: 9px; }
+.live-rider { display: grid; place-items: center; width: 34px; height: 34px; border: 2px solid #fff; border-radius: 50%; background: #1d1d1f; color: #fff; font-size: 15px; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+.live-home { color: #d6342c; font-size: 28px; line-height: 1; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .35)); }

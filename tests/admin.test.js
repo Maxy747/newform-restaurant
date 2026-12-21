@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {groupOrders,findNewOrders,ageLabel,buildMenuRow,menuPrices} from '../admin-policy.js';
-import {cashOption,stepTimes,trackingCopy} from '../oms-policy.js';
+import {cashOption,stepTimes,trackingCopy,deliveryEta} from '../oms-policy.js';
+import {createLocationSharer} from '../live-location.js';
 
 const order=(id,status,minutesAgo,extra={})=>({id,order_status:status,order_type:'delivery',created_at:new Date(Date.now()-minutesAgo*60000).toISOString(),...extra});
 
@@ -58,4 +59,37 @@ test('tracker shows step times and order-type specific copy',()=>{
  assert.equal(trackingCopy({order_status:'ready',order_type:'takeaway'})[0],'Ready for pickup');
  assert.equal(trackingCopy({order_status:'ready',order_type:'delivery'})[0],'Packed and ready');
  assert.equal(trackingCopy({order_status:'out_for_delivery',order_type:'delivery'})[0],'On the way');
+ assert.equal(trackingCopy({order_status:'out_for_delivery',order_type:'delivery',driver:{display_name:'Ravi'}})[0],'On the way with Ravi');
+ assert.equal(trackingCopy({order_status:'preparing',order_type:'delivery'})[0],'In the kitchen');
+});
+
+test('delivery ETA: 3 min per road km plus 5 from leaving, or from the driver live position',()=>{
+ const outAt='2026-12-21T12:00:00Z',at=minutes=>Date.parse(outAt)+minutes*60000;
+ assert.equal(deliveryEta({outAt,distanceM:4000,now:at(0)}),17);
+ assert.equal(deliveryEta({outAt,distanceM:4000,now:at(10)}),7);
+ assert.equal(deliveryEta({outAt,distanceM:4000,now:at(40)}),1,'never below a minute');
+ assert.equal(deliveryEta({distanceM:4000}),null,'not on the way yet');
+ assert.equal(deliveryEta({outAt,distanceM:null}),null);
+ // Live: 2 km left in a straight line, x1.3 for roads, 3 min per km, +2 to hand over = 10 (rounded up).
+ assert.equal(deliveryEta({outAt,distanceM:4000,driverMetres:2000,now:at(30)}),10);
+ assert.equal(deliveryEta({driverMetres:0}),2);
+});
+
+test('rider location sharing: starts on demand, sends about every 15 s, stops when nothing is on the way',async()=>{
+ const sent=[],intervals=[];let watcher=null,cleared=0;
+ const geolocation={watchPosition:(ok,fail)=>{watcher={ok,fail};return 7;},clearWatch:id=>{assert.equal(id,7);cleared++;}};
+ const timers={setInterval:fn=>{intervals.push(fn);return 1;},clearInterval:()=>{}};
+ const sharer=createLocationSharer({api:async(action,data)=>{sent.push([action,data]);return {ok:true};},geolocation,timers});
+ sharer.start();assert.equal(sharer.sharing(),false,'nothing on the way: no GPS');
+ sharer.setOrders(['o1']);sharer.start();assert.equal(sharer.sharing(),true);
+ watcher.ok({coords:{latitude:11.6111111,longitude:76.0811111,accuracy:9.6}});
+ await new Promise(r=>setTimeout(r));
+ assert.deepEqual(sent,[['driver_ping',{id:'o1',lat:11.611111,lng:76.081111,accuracy:10}]]);
+ watcher.ok({coords:{latitude:11.62,longitude:76.09,accuracy:5}});
+ assert.equal(sent.length,1,'not more than every 15 s');
+ sharer.setOrders([]);assert.equal(sharer.sharing(),false);assert.equal(cleared,1);
+ // Blocked location stops sharing and says why.
+ sharer.setOrders(['o2']);sharer.start();watcher.fail({code:1});
+ assert.equal(sharer.sharing(),false);assert.match(sharer.problem(),/blocked/);
+ assert.equal(intervals.length,2);
 });
