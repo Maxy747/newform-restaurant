@@ -52,10 +52,15 @@ const TYPE = { takeaway: 'Takeaway', dine_in: 'Dine in' };
 
 // Provisional receipt + kitchen copy, printed from the device while offline. Not a tax invoice:
 // the GST invoice is numbered by the server once the sale syncs.
-export function offlineReceiptHTML(receipt) {
+const offlineParts = receipt => {
   const when = new Date(receipt.soldAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
   const where = `${TYPE[receipt.type] || esc(receipt.type)}${receipt.table ? ' · Table ' + esc(receipt.table) : ''}`;
   const item = line => `${esc(line.name)}${line.portion && line.portion !== 'single' ? ` (${esc(line.portion)})` : ''}`;
+  return { when, where, item };
+};
+
+export function offlineBillHTML(receipt) {
+  const { when, where, item } = offlineParts(receipt);
   const change = receipt.method === 'cash' && receipt.cashReceived ? Math.round((receipt.cashReceived - receipt.totals.total) * 100) / 100 : null;
   return `<div class="rcpt">
     <h1>NEWFORM</h1>
@@ -66,10 +71,17 @@ export function offlineReceiptHTML(receipt) {
     <table class="rcpt-tot"><tr><td>Subtotal</td><td>${rs(receipt.totals.subtotal)}</td></tr><tr><td>GST 5%</td><td>${rs(receipt.totals.tax)}</td></tr><tr><th>Total</th><th>${rs(receipt.totals.total)}</th></tr>
     <tr><td>Paid by ${receipt.method === 'upi' ? 'UPI' : 'cash'}</td><td>${receipt.cashReceived && receipt.method === 'cash' ? rs(receipt.cashReceived) : ''}</td></tr>${change > 0 ? `<tr><td>Change</td><td>${rs(change)}</td></tr>` : ''}</table>
     <p class="rcpt-c">GST invoice will be issued when this bill syncs.</p>
-  </div>
-  <div class="rcpt rcpt-kitchen">
+  </div>`;
+}
+
+export function offlineKitchenHTML(receipt) {
+  const { when, where, item } = offlineParts(receipt);
+  return `<div class="rcpt rcpt-kitchen">
     <h2>KITCHEN · ${esc(receipt.provisional)}</h2>
     <p>${where} · ${esc(when)}</p>
     <ul>${receipt.lines.map(line => `<li><b>${line.quantity}×</b> ${item(line)}</li>`).join('')}</ul>
   </div>`;
 }
+
+export const offlineReceiptHTML = receipt => `${offlineBillHTML(receipt)}
+  ${offlineKitchenHTML(receipt)}`;
