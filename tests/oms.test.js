@@ -878,5 +878,30 @@ test('PostgreSQL migration and order/payment/RLS lifecycle',async t=>{
   await assert.rejects(sellAt(soldAt),/permission denied/);
   await db.exec('reset role');
  });
+ await t.test('delivery orders add the delivery fee to the total (no "total is ambiguous")',async()=>{
+  const quote=async fee=>(await q('insert into public.delivery_quotes(user_id,latitude,longitude,distance_m,fee) values($1,11.6101,76.0852,2000,$2) returning id',[user,fee]))[0].id;
+  const place=async(quote_id,method='cod')=>(await q('select public.oms_create_order($1,$2,$3,$4,$5,$6) id',[user,crypto.randomUUID(),'d4'.repeat(32),JSON.stringify({name:'Test Customer',phone:'9999999999',address:'Test Road',order_type:'delivery',quote_id}),JSON.stringify([{id:'cod-boundary',quantity:1}]),method]))[0].id;
+  await db.exec('set role service_role');
+  // Before the fix, the prepay version of oms_create_order refused every delivery order.
+  await assert.rejects(place(await quote(40)),/column reference "total" is ambiguous/);
+  await db.exec('reset role');
+  const migration=await readFile(new URL('../supabase/migrations/20261221090000_fix_delivery_order_total.sql',import.meta.url),'utf8');
+  await db.exec(migration);await db.exec(migration); // safe to re-run
+  await db.exec('set role service_role');
+  const order=await place(await quote(40));
+  await db.exec('reset role');
+  const o=(await q('select total,delivery_fee,subtotal,tax from public.orders where id=$1',[order]))[0];
+  assert.equal(Number(o.delivery_fee),40);
+  assert.equal(Number(o.total),Number(o.subtotal)+Number(o.tax)+40);
+  // Prepay with a UPI advance on a delivery order: the advance is worked out on the total with the fee.
+  await q("update public.checkout_settings set prepay_required=true,partial_payment=true,advance_percent=30,upi_id='newform@okaxis'");
+  await db.exec('set role service_role');
+  const adv=(await q('select public.oms_create_order($1,$2,$3,$4,$5,$6) id',[user,crypto.randomUUID(),'d5'.repeat(32),JSON.stringify({name:'Test Customer',phone:'9999999999',address:'Test Road',order_type:'delivery',quote_id:await quote(40),pay_plan:'advance'}),JSON.stringify([{id:'cod-boundary',quantity:1}]),'upi']))[0].id;
+  await db.exec('reset role');
+  const a=(await q('select total,advance_due,payment_method,order_status from public.orders where id=$1',[adv]))[0];
+  assert.deepEqual([a.payment_method,a.order_status],['cod','awaiting_payment']);
+  assert.equal(Number(a.advance_due),Math.ceil(Number(a.total)*0.3));
+  await q('update public.checkout_settings set prepay_required=false,partial_payment=false,advance_percent=50,upi_id=null');
+ });
  } finally {await db.close();}
 });
