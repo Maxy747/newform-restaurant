@@ -3,7 +3,7 @@ import { createOmsApi, isOfflineError } from './oms-client.js';
 import { indexedStore } from './offline-store.js';
 import { createOutbox, applyChanges } from './outbox.js';
 import { escapeHTML as e, money, statusLabel as label, nextStatuses, canClaim, indiaDayRange, stepTimes, orderNumber, orderRef, shopStatus, OPENS_AT, CLOSES_AT } from './oms-policy.js';
-import { BOARD_COLUMNS, groupOrders, findNewOrders, ageLabel, minutesSince, refundSummary, alreadyReached, kitchenStep, entrySteps } from './admin-policy.js';
+import { ADMIN_THEMES, readAdminTheme, saveAdminTheme, BOARD_COLUMNS, groupOrders, findNewOrders, ageLabel, minutesSince, refundSummary, alreadyReached, kitchenStep, entrySteps } from './admin-policy.js';
 import { kitchenBillHTML, staffBillHTML } from './kitchen-bill.js';
 import { createPrinter, billsFor, PRINTER_ROLES, readPrinterSettings } from './printers.js';
 import { createPrinterSettings } from './admin-printers.js';
@@ -16,7 +16,6 @@ import { pickDeliveryPin, navigateUrl, pinUrl } from './delivery-map.js';
 import { createLocationSharer, locationAllowed } from './live-location.js';
 import { GSTIN, normalizeBillingSettings, placeOfSupply, financialYear, billingRange, invoicesCSV, creditedTotal, needsCreditNote, rupees2, billDate } from './billing.js';
 
-const THEME_KEY = 'newform_theme_v1';
 const SOUND_KEY = 'newform_admin_sound_v1';
 const FLASH_MS = 3000;
 const ACTIVE_STATUSES = ['new', 'awaiting_payment', 'confirmed', 'preparing', 'ready', 'out_for_delivery'];
@@ -126,15 +125,13 @@ const adminCan = cap => state.role === 'admin' && allowed(cap);
 const isManager = () => ['admin', 'staff'].includes(state.role);
 
 // ---------- theme ----------
-// Light -> Ivory -> Dark, shared with the public site through THEME_KEY. Ivory is the light
-// layout with a warm ivory / coffee-brown palette (data-palette="ivory"). Until you pick your
-// own with the theme button, the console follows the website theme (Settings -> Website theme),
-// and picking a website theme switches the console to it too.
-const ADMIN_THEMES = ['light', 'ivory', 'dark'];
+// Light -> Ivory -> Dark for the console only (its own storage key, see readAdminTheme). It is
+// separate from the customer website: neither the theme button here nor Settings -> Website theme
+// changes the other. Ivory is the light layout with a warm ivory / coffee-brown palette
+// (data-palette="ivory").
 const ADMIN_THEME_LABELS = { light: 'Light', ivory: 'Ivory', dark: 'Dark' };
 const ADMIN_BAR_COLORS = { light: '#f5f3fa', ivory: '#f2efe7', dark: '#07060b' };
 let adminTheme = 'ivory';
-const savedAdminTheme = () => { try { return localStorage.getItem(THEME_KEY); } catch { return null; } };
 function applyTheme(theme) {
   adminTheme = ADMIN_THEMES.includes(theme) ? theme : 'ivory';
   const root = document.documentElement;
@@ -148,11 +145,11 @@ function applyTheme(theme) {
   const bar = document.querySelector('meta[name="theme-color"]');
   if (bar) bar.content = ADMIN_BAR_COLORS[adminTheme];
 }
-applyTheme(savedAdminTheme() || 'ivory');
+applyTheme(readAdminTheme(globalThis.localStorage) || 'ivory');
 $('themeBtn').onclick = () => {
   const next = ADMIN_THEMES[(ADMIN_THEMES.indexOf(adminTheme) + 1) % ADMIN_THEMES.length];
   applyTheme(next);
-  try { localStorage.setItem(THEME_KEY, next); } catch { /* storage blocked */ }
+  saveAdminTheme(globalThis.localStorage, next);
 };
 
 // ---------- alerts: sound, title, notifications ----------
@@ -314,7 +311,6 @@ async function enterConsole({ userId, config }, version, { offline }) {
   showSitePages(config.sitePages);
   showSplashStyle(config.splashStyle);
   $('stockTagSwitch').setAttribute('aria-checked', String(config.stockTag !== false));
-  if (!savedAdminTheme() && config.siteTheme) applyTheme(config.siteTheme);
   $('addDriverBtn').hidden = !adminCan('drivers');
   $('shiftBox').hidden = true;
   primed = false; seenOrders.clear(); boardOrders = []; lastBoardHTML = '';
@@ -1738,9 +1734,6 @@ document.querySelectorAll('#siteThemePicker [data-site-theme]').forEach(button =
     if (button.getAttribute('aria-checked') === 'true') return;
     const result = await api('set_site_theme', { theme: button.dataset.siteTheme });
     showSiteTheme(result.siteTheme);
-    // The console switches with the website.
-    applyTheme(result.siteTheme);
-    try { localStorage.setItem(THEME_KEY, adminTheme); } catch { /* storage blocked */ }
     const names = { light: 'Light', ivory: 'Ivory', dark: 'Dark' };
     toast(`Website theme set to ${names[result.siteTheme] || result.siteTheme}`, 'success');
   });

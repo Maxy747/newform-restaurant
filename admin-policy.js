@@ -120,3 +120,26 @@ export function kitchenStep(order, next) {
 
 // The order steps an outbox entry sends, in order: any steps it passes through, then its target.
 export const entrySteps = entry => entry.status ? [...(entry.via || []), entry.status] : [];
+
+// The console's own Light / Ivory / Dark choice. It used to live in the website's staff theme key
+// (SHARED_THEME_KEY), so switching one switched the other; now the console keeps its own key.
+// The first time a device opens the console after the split, the old shared choice is copied over
+// once so staff keep what they had.
+export const ADMIN_THEME_KEY = 'newform_admin_theme_v1';
+export const SHARED_THEME_KEY = 'newform_theme_v1';
+export const ADMIN_THEMES = ['light', 'ivory', 'dark'];
+
+export function readAdminTheme(storage) {
+  try {
+    const own = storage?.getItem(ADMIN_THEME_KEY);
+    if (ADMIN_THEMES.includes(own)) return own;
+    const old = storage?.getItem(SHARED_THEME_KEY);
+    if (!ADMIN_THEMES.includes(old)) return null;
+    storage.setItem(ADMIN_THEME_KEY, old);
+    return old;
+  } catch { return null; }
+}
+
+export function saveAdminTheme(storage, theme) {
+  try { storage?.setItem(ADMIN_THEME_KEY, theme); } catch { /* storage blocked */ }
+}
