@@ -19,7 +19,9 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
+      // The modern site's worker shares this origin's caches (newform-<hash>, newform-runtime-<hash>),
+      // so only clear this site's own old fixed-name caches (newform-v1, newform-v2, ...).
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME && /^newform-v\d/.test(key)).map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });
