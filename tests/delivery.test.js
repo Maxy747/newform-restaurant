@@ -64,3 +64,31 @@ test('checkout shows the out-of-range box with a switch to takeaway, and Place o
  assert.match(orders,/if\(straight\.outside\)throw tooFar\(/);
  assert.match(orders,/outOfRange=\{text\};deliveryQuote=null;deliveryPin=pin;/);
 });
+
+test('road quote never counts less than the straight line, so a far pin cannot sneak in by snapping to a road',async()=>{
+ const {RESTAURANT,straightMetres}=await import('../supabase/functions/_shared/delivery.js');
+ const original=globalThis.fetch;
+ const routeOf=metres=>{globalThis.fetch=async()=>({ok:true,json:async()=>({routes:[{summary:{distance:metres}}]})});};
+ try {
+  // ~6.7 km away in a straight line, but the router snapped the pin to a road and says 5.5 km.
+  const far={lat:RESTAURANT[1]+0.06,lng:RESTAURANT[0]};
+  routeOf(5500);
+  await assert.rejects(roadQuote(far,'key'),/about 6\.7 km away by road.*within 6 km/);
+  // Inside the range: the longer of road and straight line is charged.
+  const near={lat:RESTAURANT[1]+0.02,lng:RESTAURANT[0]};
+  const straight=straightMetres(RESTAURANT,[near.lng,near.lat]);
+  routeOf(1000);
+  assert.equal((await roadQuote(near,'key')).distance_m,straight);
+  routeOf(3400);
+  assert.deepEqual(await roadQuote(near,'key'),{distance_m:3400,fee:68,latitude:near.lat,longitude:near.lng});
+  routeOf(undefined);
+  await assert.rejects(roadQuote(near,'key'),/Cannot find a road route/);
+ } finally {globalThis.fetch=original;}
+});
+
+test('"Use my current location" lets the customer place the pin when GPS error could decide in or out',()=>{
+ const orders=readFileSync(new URL('../orders.js',import.meta.url),'utf8');
+ const handler=orders.split('async function useMyLocation(){')[1].split('\n function init')[0];
+ assert.match(handler,/clearlyOutside=metres-fuzz>deliveryKm\(\)\*1000/);
+ assert.match(handler,/if\(\(fuzz>100\|\|outside\)&&!clearlyOutside\)\{/);
+});

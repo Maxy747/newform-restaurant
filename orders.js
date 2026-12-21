@@ -202,9 +202,13 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   catch(error){toast(error.message,'error');return choosePin();}
   finally{button.innerHTML=idle;}
   const pin={lat:spot.lat,lng:spot.lng};
-  // Clearly out of range: say so straight away (quotePin does), no map needed.
-  if(!(spot.accuracy<=100)&&!pinStatus(pin,deliveryKm()).outside){
-   const nudged=await pickDeliveryPin({start:pin,maxKm:deliveryKm(),hint:`Your location is only accurate to about ${Math.round(spot.accuracy)} m. Move the map so the pin sits on your gate.`});
+  // Out of range even at the near edge of the GPS circle: say so straight away (quotePin does), no map.
+  // Otherwise a rough fix (indoors, or a laptop locating by wifi) opens the map to put the pin on the gate.
+  const fuzz=Number.isFinite(spot.accuracy)?spot.accuracy:Infinity;
+  const {metres,outside}=pinStatus(pin,deliveryKm()),clearlyOutside=metres-fuzz>deliveryKm()*1000;
+  // Near the edge, GPS error decides in or out, so the customer places the pin on the map themselves.
+  if((fuzz>100||outside)&&!clearlyOutside){
+   const nudged=await pickDeliveryPin({start:pin,maxKm:deliveryKm(),hint:fuzz>100?`Your location is only accurate to ${Number.isFinite(fuzz)?`about ${Math.round(fuzz)} m`:'a rough area'}. Move the map so the pin sits on your gate.`:'You are close to the edge of our delivery area. Move the map so the pin sits exactly on your gate.'});
    if(!nudged){lastPin=pin;return null;}
    return quotePin(nudged);
   }
