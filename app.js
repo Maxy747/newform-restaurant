@@ -195,8 +195,8 @@ const THEME_STORAGE_KEY = 'newform_theme_v1';
 // Theme Management Functions
 // Customers get the website theme an admin picks (Settings -> Website theme), cached in
 // SITE_THEME_CACHE_KEY so the next visit paints in it straight away. Staff can cycle
-// Light -> Ivory -> Dark for themselves; that choice is shared with the admin console through
-// THEME_STORAGE_KEY. Ivory is the light layout with a warm ivory/coffee palette
+// Light -> Ivory -> Dark for themselves on the website (THEME_STORAGE_KEY); the admin console
+// keeps its own choice under a different key, so the two don't change each other. Ivory is the light layout with a warm ivory/coffee palette
 // (data-palette="ivory"), so it never picks up dark-theme rules.
 let staffThemeEnabled = false;
 const STAFF_THEMES = ['light', 'ivory', 'dark'];
