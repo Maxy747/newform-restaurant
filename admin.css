@@ -182,6 +182,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .adm-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
 .adm-filters label, .adm-form label { display: grid; gap: 5px; font-size: .78rem; font-weight: 700; color: var(--muted); }
 .adm-grow { flex: 1 1 220px; }
+.adm-month-export { margin: 12px 0; padding-top: 12px; border-top: 1px solid var(--border); }
 input, select, textarea {
   width: 100%; min-height: 42px; padding: 9px 12px;
   border-radius: 10px; border: 1px solid var(--border); background: var(--surface);

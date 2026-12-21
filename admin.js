@@ -8,6 +8,7 @@ import { kitchenBillHTML, staffBillHTML } from './kitchen-bill.js';
 import { createPrinter, billsFor, PRINTER_ROLES, readPrinterSettings } from './printers.js';
 import { createPrinterSettings } from './admin-printers.js';
 import { numberTakeaways, takeawayName, istDay, readTakeawayMemo, saveTakeawayMemo } from './takeaway.js';
+import { currentMonth, fetchMonthOrders, ordersMonthCSV, monthFileName } from './monthly-export.js';
 import { createMenuAdmin } from './admin-menu.js';
 import { createCounter } from './admin-counter.js';
 import { createCashCount } from './admin-cash.js';
@@ -650,6 +651,23 @@ $('histFrom').value = $('histTo').value = todayIST();
 $('historyFilters').onsubmit = event => { event.preventDefault(); state.historyPage = 0; refreshHistory().catch(error => toast(error.message, 'error')); };
 $('histPrev').onclick = run(async () => { state.historyPage = Math.max(0, state.historyPage - 1); await refreshHistory(); });
 $('histNext').onclick = run(async () => { state.historyPage++; await refreshHistory(); });
+
+// "Download month": every order of the chosen month as a spreadsheet (CSV), read through the same staff order list.
+$('exportMonth').value = currentMonth();
+$('monthExport').onsubmit = event => {
+  event.preventDefault();
+  run(async () => {
+    if (!isManager()) return;
+    const month = $('exportMonth').value || currentMonth();
+    const { orders, count, complete } = await fetchMonthOrders(api, month);
+    if (!orders.length) { toast('No orders in that month.'); return; }
+    if (!complete) toast(`Downloaded ${orders.length} of ${count} orders. Try again for the rest.`, 'error');
+    const url = URL.createObjectURL(new Blob([ordersMonthCSV(orders)], { type: 'text/csv;charset=utf-8' }));
+    const link = Object.assign(document.createElement('a'), { href: url, download: monthFileName(month) });
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  })({ currentTarget: $('exportMonthBtn') });
+};
 
 async function refreshHistory() {
   if (!isManager()) return;
