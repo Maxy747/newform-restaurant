@@ -42,10 +42,17 @@ self.addEventListener('install', (e) => {
   e.waitUntil(cacheGroup('site'));
 });
 
+// The frozen /classic/ site runs its own worker on this origin and keeps its files in a cache
+// called newform-v4-oms; both workers see every cache. So only clear caches this worker made:
+// build caches (newform-<hash>, newform-runtime-<hash>, the "dev" ones) and this site's old fixed
+// names from before the build versioning. Never the classic site's cache.
+const OWN_CACHE = /^newform-(?:runtime-)?(?:[0-9a-f]{12}|dev)$|^newform-v(?:1|2|3|5-light)$/;
+const isOldOwnCache = (key) => OWN_CACHE.test(key) && key !== PRECACHE && key !== RUNTIME;
+
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== PRECACHE && key !== RUNTIME).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter(isOldOwnCache).map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });
