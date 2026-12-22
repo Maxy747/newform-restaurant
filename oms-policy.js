@@ -37,7 +37,7 @@ export function trackingCopy(order) {
    ready:ready[order.order_type]||ready.takeaway,
    out_for_delivery:[order.driver?.display_name?`On the way with ${order.driver.display_name}`:'On the way','Your order is out for delivery.'],
    completed:['Completed','Enjoy your meal. Thank you for ordering from NEWFORM!'],
-   cancelled:['Order cancelled','Contact the restaurant if this was unexpected.'],
+   cancelled:['Order cancelled',order.cancelled_by_customer?'You cancelled this order.':'Contact the restaurant if this was unexpected.'],
   })[order.order_status]||[statusLabel(order.order_status),''];
 }
 // Daily order number (#1, #2… restarting each India day); short unique ref as fallback and for lookups.

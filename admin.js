@@ -3,7 +3,7 @@ import { createOmsApi, isOfflineError } from './oms-client.js';
 import { indexedStore } from './offline-store.js';
 import { createOutbox, applyChanges } from './outbox.js';
 import { escapeHTML as e, money, statusLabel as label, nextStatuses, canClaim, indiaDayRange, stepTimes, orderNumber, orderRef, shopStatus, OPENS_AT, CLOSES_AT } from './oms-policy.js';
-import { ADMIN_THEMES, readAdminTheme, saveAdminTheme, BOARD_COLUMNS, groupOrders, findNewOrders, ageLabel, minutesSince, refundSummary, alreadyReached, kitchenStep, entrySteps } from './admin-policy.js';
+import { ADMIN_THEMES, readAdminTheme, saveAdminTheme, BOARD_COLUMNS, groupOrders, findNewOrders, customerCancelled, ageLabel, minutesSince, refundSummary, alreadyReached, kitchenStep, entrySteps } from './admin-policy.js';
 import { kitchenBillHTML, staffBillHTML } from './kitchen-bill.js';
 import { createPrinter, billsFor, PRINTER_ROLES, readPrinterSettings } from './printers.js';
 import { createPrinterSettings } from './admin-printers.js';
@@ -567,6 +567,7 @@ const detailKey = id => 'detail:' + id;
 
 async function refreshBoard() {
   const version = ++boardVersion;
+  const before = boardOrders;
   const orders = await fetchBoardOrders();
   if (version !== boardVersion) return;
   boardOrders = [...new Map(orders.map(order => [order.id, order])).values()];
@@ -577,6 +578,8 @@ async function refreshBoard() {
   if (version !== boardVersion) return;
   const fresh = findNewOrders(seenOrders, boardOrders, primed);
   announce(fresh);
+  const dropped = customerCancelled(before, boardOrders);
+  if (dropped.length) { chime(); dropped.forEach(order => toast(`${orderNumber(order)} was cancelled by the customer`, 'error')); }
   // Only genuinely new arrivals get the slide-in animation, once.
   const now = Date.now();
   fresh.forEach(order => arrivedAt.set(order.id, now));
@@ -711,7 +714,7 @@ async function refreshDetail() {
   const hasPin = o.delivery_latitude != null && o.delivery_longitude != null;
   const canMovePin = o.order_type === 'delivery' && isManager() && !['completed', 'cancelled'].includes(o.order_status);
   body.innerHTML = `${offlineCopy ? '<p class="adm-offline-copy"><i class="fa-solid fa-cloud-arrow-down"></i> Offline copy. Payments, invoices, drivers and replies need the internet.</p>' : ''}
-    <div class="adm-detail-status"><span class="adm-badge adm-badge-${e(o.order_status)}">${e(label(o.order_status))}</span><span class="adm-muted">Placed ${e(time(o.created_at))} · ${e(ageLabel(o.created_at))} ago · Ref ${e(orderRef(o))}</span></div>
+    <div class="adm-detail-status"><span class="adm-badge adm-badge-${e(o.order_status)}">${e(label(o.order_status))}${o.cancelled_by_customer ? ' by customer' : ''}</span><span class="adm-muted">Placed ${e(time(o.created_at))} · ${e(ageLabel(o.created_at))} ago · Ref ${e(orderRef(o))}</span></div>
     ${o.order_status === 'cancelled' ? '' : `<ol class="adm-steps">${steps.map((step, index) => `<li class="${index < current ? 'done' : index === current ? 'current' : ''}"><span>${e(label(step))}</span>${reached.has(step) ? `<small>${e(new Date(reached.get(step)).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }))}</small>` : ''}</li>`).join('')}</ol>`}
     <div class="adm-detail-actions">${actionButtons(o)}${canReprint(o) ? '<button type="button" class="adm-btn" id="kitchenBillBtn"><i class="fa-solid fa-print"></i> Reprint kitchen bill</button>' : ''}${canReprint(o) && isManager() && billsFor(o).includes('staff') ? '<button type="button" class="adm-btn" id="staffBillBtn"><i class="fa-solid fa-print"></i> Reprint staff bill</button>' : ''}${canCash ? '<button type="button" class="adm-btn" id="cashBtn"><i class="fa-solid fa-money-bill-wave"></i> Cash received</button>' : ''}</div>
     <section class="adm-detail-block"><h3>Items</h3>

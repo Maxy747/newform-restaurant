@@ -46,6 +46,12 @@ export function ageLabel(timestamp, now = Date.now()) {
   return hours < 24 ? `${hours} h ${minutes % 60} min` : `${Math.floor(hours / 24)} d`;
 }
 
+// Orders this screen last saw as active that their customer has cancelled since.
+export function customerCancelled(before, after) {
+  const active = new Set(before.filter(order => !FINISHED_STATUSES.includes(order.order_status)).map(order => order.id));
+  return after.filter(order => order.order_status === 'cancelled' && order.cancelled_by_customer && active.has(order.id));
+}
+
 const price = value => {
   const number = Number(value);
   return Number.isFinite(number) && number > 0 && number <= 100000 ? Math.round(number * 100) / 100 : null;

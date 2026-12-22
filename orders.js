@@ -8,6 +8,8 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
  let role='customer',profile=null,channel=null,poll=null,detailId=null,detailVersion=0;
  let config={payments:false,testMode:true},placing=false,paying=false,addressEditing=false,methodChosen=false,staffLoginRedirect=false;
  let historyPage=0,realtimeTimer,liveMapEl=null;
+ // The order whose "Cancel this order?" question is open; kept here so the 10-second refresh doesn't close it.
+ let askingCancel=null;
  const lastStatus=new Map();
  // deliveryPin is where the rider goes (a map pin); deliveryQuote is the server's road-distance fee for it.
  let deliveryQuote=null,quoteVersion=0,deliveryPin=null,lastPin=null;
@@ -413,15 +415,15 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
    else if(!error.shown)toast(error.message,'error');
   }finally{placing=false;button.disabled=false;button.innerHTML='<i class="fa-solid fa-bag-shopping"></i> PLACE ORDER';syncShop();}
  }
- function closeTracking(){detailId=null;detailVersion++;$('trackingModal').classList.remove('active');$('overlay').classList.remove('active');}
+ function closeTracking(){detailId=null;askingCancel=null;detailVersion++;$('trackingModal').classList.remove('active');$('overlay').classList.remove('active');}
  async function openDetail(id) {
-  showModal('trackingModal');detailId=id;
+  showModal('trackingModal');detailId=id;askingCancel=null;
   $('trackingContent').innerHTML='<div id="orderDetailState" aria-live="polite">Loading order…</div><div id="orderSupport"></div>';
   await refreshDetail();
  }
  async function refreshDetail() {
   const id=detailId,version=++detailVersion;
-  const {order:o,events,tickets,invoice,driverLocation}=await api('detail',{id,token:tokenFor(id)});
+  const {order:o,events,tickets,invoice,driverLocation,cancel}=await api('detail',{id,token:tokenFor(id)});
   if(detailId!==id||version!==detailVersion||!$('orderDetailState'))return;
   const previous=lastStatus.get(o.id);lastStatus.set(o.id,o.order_status);
   const [headline,subline]=trackingCopy(o);
@@ -433,7 +435,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   const icon={new:'fa-receipt',awaiting_payment:'fa-credit-card',confirmed:'fa-circle-check',preparing:'fa-fire-burner',ready:o.order_type==='delivery'?'fa-box':'fa-bell-concierge',out_for_delivery:'fa-motorcycle',completed:'fa-face-smile',cancelled:'fa-circle-xmark'}[o.order_status]||'fa-receipt';
   const unpaid=o.payment_status!=='paid'&&o.order_status!=='cancelled';
   const balance=Number(o.total)-Number(o.advance_paid||0);
-  const payNote=o.payment_status==='paid'?'Paid':o.order_status==='awaiting_payment'&&o.advance_due?`Pay ${money(o.advance_due)} ${o.advance_method==='upi'?'by UPI':'online'} to confirm this order`:Number(o.advance_paid)>0?`${money(o.advance_paid)} paid · pay ${money(balance)} ${o.payment_method==='cod'?'in cash on delivery':'at the counter'}`:o.payment_method==='cash'?`Pay ${money(o.total)} at the counter`:o.payment_method==='cod'?`Pay ${money(o.total)} in cash on delivery`:o.payment_method==='whatsapp'?'Payment arranged with the restaurant':label(o.payment_status);
+  const payNote=o.payment_status==='paid'?'Paid':o.order_status==='cancelled'&&o.payment_status!=='refunded'&&!(Number(o.advance_paid)>0)?'Nothing to pay':o.order_status==='awaiting_payment'&&o.advance_due?`Pay ${money(o.advance_due)} ${o.advance_method==='upi'?'by UPI':'online'} to confirm this order`:Number(o.advance_paid)>0?`${money(o.advance_paid)} paid · pay ${money(balance)} ${o.payment_method==='cod'?'in cash on delivery':'at the counter'}`:o.payment_method==='cash'?`Pay ${money(o.total)} at the counter`:o.payment_method==='cod'?`Pay ${money(o.total)} in cash on delivery`:o.payment_method==='whatsapp'?'Payment arranged with the restaurant':label(o.payment_status);
   const live=!['completed','cancelled'].includes(o.order_status);
   $('orderDetailState').innerHTML=`<section class="track-hero track-${e(o.order_status)}"><i class="fa-solid ${icon}" aria-hidden="true"></i><div><h3>${e(headline)}</h3><p>${e(subline)}</p></div></section>
    ${o.order_status==='cancelled'?'':`<ol class="track-steps">${steps.map((s,i)=>`<li class="${i<index?'done':i===index?'current':''}"><span>${e(label(s))}</span><small>${times.has(s)&&i<=index?e(clock(times.get(s))):''}</small></li>`).join('')}</ol>`}
@@ -447,9 +449,11 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
    <p class="track-pay${unpaid?'':' is-paid'}"><i class="fa-solid ${unpaid?'fa-wallet':'fa-circle-check'}"></i> ${e(payNote)}</p>
    ${invoice?`<a class="btn-minimal track-invoice" href="invoice.html?order=${e(encodeURIComponent(o.id))}" target="_blank" rel="noopener"><i class="fa-solid fa-file-invoice"></i> VIEW INVOICE ${e(invoice.invoice_no)}</a>`:''}</section>
    <section class="track-card"><h4>${e(label(o.order_type).toUpperCase())}</h4><p>${e(o.customer_name||'')}${o.phone?' · '+e(o.phone):''}${o.table_number?'<br>Table '+e(o.table_number):''}${o.delivery_address?'<br>'+e(o.delivery_address):''}</p></section>
+   ${cancelBox(o,cancel)}
    ${live?'<p class="track-live"><span></span> Updates automatically while this screen is open</p>':''}
    <p class="track-help">Questions? Call <a href="tel:7593881112">7593 881 112</a></p>`;
   placeLiveMap(o,driverLocation);
+  bindCancel(o,cancel);
   if($('payOrderBtn'))$('payOrderBtn').onclick=run(()=>pay(o));
   if($('sendWhatsAppOrder'))$('sendWhatsAppOrder').href='https://wa.me/917593881112?text='+encodeURIComponent(`NEWFORM ORDER ${orderNumber(o)} (Ref ${orderRef(o)})\n${o.items.map(i=>`${i.quantity} × ${i.name} (${i.portion||'single'})`).join('\n')}\nTotal: ${money(o.total)}\n${o.customer_name}, ${o.phone}\n${o.delivery_address||label(o.order_type)}${o.delivery_latitude!=null&&o.delivery_longitude!=null?`\nPin: https://www.google.com/maps?q=${Number(o.delivery_latitude)},${Number(o.delivery_longitude)}`:''}`);
   // Keep unsent messages and keyboard focus intact during realtime refreshes.
@@ -460,6 +464,26 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   support.querySelectorAll('form').forEach(form=>form.onsubmit=async event=>{
    event.preventDefault();const button=form.querySelector('button');if(button.disabled)return;button.disabled=true;
    try{const fields=new FormData(form);await api('ticket',{id,token:tokenFor(id),ticketId:form.dataset.ticket,subject:fields.get('subject'),message:fields.get('message'),status:fields.get('status')});form.reset();button.blur();await refreshDetail();toast('Your ticket has been updated.');}catch(error){toast(error.message);}finally{button.disabled=false;}
+  });
+ }
+ // Cancelling: `cancel` is the server's answer ('yes', 'paid' or 'confirmed'; missing before the backend supports it).
+ function cancelBox(o,cancel) {
+  if(cancel==='paid')return '<p class="track-help">This order is paid. To cancel it, send us a message below.</p>';
+  if(cancel==='confirmed'&&['confirmed','preparing'].includes(o.order_status))return '<p class="track-help">The restaurant has confirmed this order, so it can’t be cancelled here. If something is wrong, send us a message below.</p>';
+  if(cancel!=='yes')return '';
+  const paying=o.order_status==='awaiting_payment'?' If you have already sent the payment, keep the order and send us a message below instead.':'';
+  return `<div class="track-cancel"><button type="button" id="cancelOrderBtn" class="acct-link"${askingCancel===o.id?' hidden':''}>Cancel order</button>
+   <div id="cancelAsk" role="group" aria-label="Cancel this order?"${askingCancel===o.id?'':' hidden'}><p><strong>Cancel this order?</strong> This can’t be undone.${paying}</p>
+   <button type="button" id="cancelYes" class="btn-minimal track-cancel-yes">YES, CANCEL</button><button type="button" id="cancelNo" class="btn-minimal">KEEP ORDER</button></div></div>`;
+ }
+ function bindCancel(o,cancel) {
+  if(cancel!=='yes'){askingCancel=null;return;}
+  const ask=open=>{askingCancel=open?o.id:null;$('cancelAsk').hidden=!open;$('cancelOrderBtn').hidden=open;(open?$('cancelNo'):$('cancelOrderBtn')).focus();};
+  $('cancelOrderBtn').onclick=()=>ask(true);
+  $('cancelNo').onclick=()=>ask(false);
+  $('cancelYes').onclick=run(async()=>{
+   // Refused (e.g. confirmed a moment ago): the refresh shows why the button is gone.
+   try{await api('customer_cancel',{id:o.id,token:tokenFor(o.id)});}finally{askingCancel=null;await refreshDetail().catch(()=>{});}
   });
  }
  // On the way: who is bringing it, a Call button, how far away they are and roughly when they arrive.

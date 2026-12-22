@@ -1,5 +1,5 @@
 import {db,checked,rpc,razorpay,paymentConfigured} from '../_shared/server.js';
-import {requireUUID,sha256,validHmac,canViewOrder,publicOrder} from '../_shared/security.js';
+import {requireUUID,sha256,validHmac,canViewOrder,publicOrder,customerCancel} from '../_shared/security.js';
 import {roadQuote} from '../_shared/delivery.js';
 import {shopStatus,ORDERING_MODES} from '../_shared/hours.js';
 import {normalizeBillingSettings} from '../_shared/billing.js';
@@ -342,7 +342,7 @@ async function handle(req:Request):Promise<Response>{
     const row=await db.from('driver_locations').select('latitude,longitude,accuracy_m,updated_at').eq('order_id',order.id).maybeSingle();
     if(!row.error&&row.data&&Date.now()-Date.parse(row.data.updated_at)<10*60*1000) driverLocation=row.data;
    }
-   return json({order:publicOrder(order,role),events,tickets,invoice:issued&&!issued.error?issued.data:null,payment,refunds,driverLocation});
+   return json({order:publicOrder(order,role),events,tickets,invoice:issued&&!issued.error?issued.data:null,payment,refunds,driverLocation,cancel:customerCancel(order)});
   }
   if(body.action==='invoice') {
    if(!manager) await access(order.id,false); // kitchen and drivers only get invoices for their own orders
@@ -357,8 +357,16 @@ async function handle(req:Request):Promise<Response>{
    console.info('invoice.issued',{order:order.id});
    return json({id});
   }
+  // Customers cancel their own order (requires the 20261222090000_customer_cancel migration).
+  if(body.action==='customer_cancel') {
+   await access(order.id,false); // staff use 'transition'; this only accepts the order's own customer
+   await rpc('oms_customer_cancel',{p_order:order.id,p_actor:userId});
+   console.info('order.customer_cancelled',{id:order.id});
+   return json({ok:true});
+  }
   if(body.action==='transition'||body.action==='cash') {
    if(!userId||role==='customer') return json({error:'Staff access required'},403);
+   if(order.order_status==='cancelled'&&body.status!=='cancelled') throw new Error(order.cancelled_by_customer?'The customer cancelled this order':'This order was cancelled');
    await rpc('oms_change_order',{p_id:order.id,p_actor:userId,p_status:body.status||null,p_cash:body.action==='cash'});
    console.info('order.updated',{id:order.id,action:body.action});
    return json({ok:true});

@@ -34,6 +34,13 @@ export function canViewOrder(order,userId,role,guestAuthorized=false) {
   if (!order.assigned_driver) return order.order_status==='ready';
   return Boolean(userId)&&order.assigned_driver===userId&&['ready','out_for_delivery','completed'].includes(order.order_status);
 }
+// Whether customers may cancel their own order: 'yes', or why not ('paid', 'confirmed'); null once it is
+// closed. Mirrors oms_customer_cancel, which decides.
+export function customerCancel(order) {
+  if (['completed','cancelled'].includes(order.order_status)) return null;
+  if (!['new','awaiting_payment'].includes(order.order_status)) return 'confirmed';
+  return order.payment_status==='paid'||Number(order.advance_paid)>0?'paid':'yes';
+}
 export function canClaim(order,role,userId) {
   return role==='delivery'&&Boolean(userId)&&order.order_type==='delivery'&&order.order_status==='ready'&&!order.assigned_driver;
 }
