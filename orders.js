@@ -286,7 +286,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   tabs.forEach(tab=>tab.onclick=()=>showTab(tab.dataset.tab));
   requestAnimationFrame(()=>showTab('orders'));
   $('saveProfile').onclick=run(async()=>{await saveProfile({full_name:$('profileName').value.trim(),phone:$('profilePhone').value.trim(),default_address:$('profileAddress').value.trim()});fillCheckout();toast('Details saved.');});
-  $('accountSignOut').onclick=run(async()=>{await supabase.auth.signOut();closeAll();});
+  $('accountSignOut').onclick=run(async()=>{await supabase.auth.signOut({scope:'local'});closeAll();});
   $('historyPrev').onclick=run(async()=>{historyPage=Math.max(0,historyPage-1);await refreshHistory();});
   $('historyNext').onclick=run(async()=>{historyPage++;await refreshHistory();});
   renderGuestHistory();await refreshHistory();

@@ -731,6 +731,7 @@ button.adm-dish-tile:active { transform: scale(.98); }
 .adm-ready { display: inline-flex; align-items: center; gap: 5px; font-size: .74rem; font-weight: 700; color: var(--muted); margin-right: 4px; }
 .adm-sync { position: relative; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 16px; background: var(--warn-soft); color: var(--text); font-size: .88rem; font-weight: 600; border-bottom: 1px solid var(--border); }
 .adm-sync[hidden] { display: none; }
+.adm-sync.is-stale { border-bottom-color: var(--warn); }
 .adm-sync > span { flex: 1 1 220px; }
 .adm-sync:not(.is-offline) > i { display: none; }
 .adm-sync .adm-btn { min-height: 34px; color: var(--danger, #b42318); }

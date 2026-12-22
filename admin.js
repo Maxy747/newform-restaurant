@@ -3,7 +3,7 @@ import { createOmsApi, isOfflineError } from './oms-client.js';
 import { indexedStore } from './offline-store.js';
 import { createOutbox, applyChanges } from './outbox.js';
 import { escapeHTML as e, money, statusLabel as label, nextStatuses, canClaim, indiaDayRange, stepTimes, orderNumber, orderRef, shopStatus, OPENS_AT, CLOSES_AT } from './oms-policy.js';
-import { ADMIN_THEMES, readAdminTheme, saveAdminTheme, BOARD_COLUMNS, groupOrders, findNewOrders, ageLabel, minutesSince, refundSummary, alreadyReached, kitchenStep, entrySteps } from './admin-policy.js';
+import { ADMIN_THEMES, readAdminTheme, saveAdminTheme, BOARD_COLUMNS, groupOrders, findNewOrders, ageLabel, minutesSince, refundSummary, staleBoard, alreadyReached, kitchenStep, entrySteps } from './admin-policy.js';
 import { kitchenBillHTML, staffBillHTML } from './kitchen-bill.js';
 import { createPrinter, billsFor, PRINTER_ROLES, readPrinterSettings } from './printers.js';
 import { createPrinterSettings } from './admin-printers.js';
@@ -67,7 +67,7 @@ const store = indexedStore();
 const IDENTITY_KEY = 'identity';
 // Sections that only make sense with the server (they read or change live data directly).
 const ONLINE_ONLY = new Set(['menu', 'tickets', 'drivers', 'reports', 'billing', 'settings', 'owner']);
-const net = { offline: false, lastSync: null, sessionless: false, offlineToastAt: 0 };
+const net = { offline: false, lastSync: null, sessionless: false, offlineToastAt: 0, checkedAt: 0, problem: null, renewedAt: 0 };
 const clock = value => new Date(value).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
 
 function report(error) {
@@ -101,11 +101,15 @@ function renderSyncBar() {
   const failed = mine.filter(entry => entry.state === 'failed').length;
   const parts = [];
   if (net.offline) parts.push(net.lastSync ? `Offline · showing what this device saw at ${clock(net.lastSync)}. New website orders appear when you reconnect.` : 'Offline. New website orders appear when you reconnect.');
+  const stale = state.role ? staleBoard(net) : null;
+  if (stale) parts.push(stale);
   if (waiting) parts.push(`${waiting} change${waiting === 1 ? '' : 's'} waiting to send`);
   $('syncText').textContent = parts.join(' · ');
   $('syncFailedBtn').hidden = !failed;
   $('syncFailedBtn').textContent = `${failed} couldn't sync`;
-  $('syncBar').hidden = !state.role || (!net.offline && !waiting && !failed);
+  $('syncRetryBtn').hidden = !stale;
+  $('syncBar').hidden = !state.role || (!net.offline && !stale && !waiting && !failed);
+  $('syncBar').classList.toggle('is-stale', Boolean(stale));
   $('syncBar').classList.toggle('is-offline', net.offline);
   if ($('syncDialog').open) renderSyncDialog();
 }
@@ -255,6 +259,8 @@ async function offlineIdentity(userId) {
   return identity && identity.userId === userId && SECTIONS.orders.includes(identity.config?.role) ? identity : null;
 }
 
+// Set when the server ended this login (not staff pressing Sign out), so the gate can say so.
+let loginEnded = false;
 async function evaluateSession(session) {
   const version = ++authVersion;
   state.role = null;
@@ -266,9 +272,12 @@ async function evaluateSession(session) {
     const identity = userId && await offlineIdentity(userId);
     if (version !== authVersion) return;
     if (identity) { net.sessionless = true; return enterConsole(identity, version, { offline: true }); }
-    return showGate('Sign in with your restaurant account.', { form: true });
+    const ended = loginEnded;
+    loginEnded = false;
+    return showGate(ended ? 'This device was signed out, so new orders are not showing here. Sign in again to see them.' : 'Sign in with your restaurant account.', { form: true });
   }
   net.sessionless = false;
+  loginEnded = false;
   showGate('Checking your access…');
   let config;
   try { config = await api('config'); }
@@ -326,6 +335,7 @@ async function enterConsole({ userId, config }, version, { offline }) {
     primed = true;
   }
   net.offline = offline;
+  net.checkedAt = Date.now(); net.problem = null;
   document.body.classList.toggle('is-offline', offline);
   setLive(!offline);
   if (state.role === 'delivery' && !offline) loadMyShift(version).catch(report);
@@ -369,7 +379,9 @@ const signOut = run(async () => {
     if (!choice) return;
   }
   await forgetOfflineCopy();
-  await supabase.auth.signOut();
+  loginEnded = false;
+  // Only this device: the default signs the account out everywhere, which froze the other screens.
+  await supabase.auth.signOut({ scope: 'local' });
   // Offline without a live session, Supabase has nothing to sign out: return to the sign-in form ourselves.
   if (net.sessionless) { net.sessionless = false; evaluateSession(null); }
 });
@@ -426,8 +438,24 @@ function setLive(ok) {
 }
 function queueRefresh(delay = 400) {
   clearTimeout(refreshTimer);
-  refreshTimer = setTimeout(() => refreshLive().catch(error => { if (isOfflineError(error)) setOffline(true); else setLive(false); }), delay);
+  refreshTimer = setTimeout(() => refreshLive().catch(refreshFailed), delay);
 }
+// Never leave an old board looking live: say it stopped, and if the login has ended ask to sign in.
+async function refreshFailed(error) {
+  if (isOfflineError(error)) return setOffline(true);
+  setLive(false);
+  net.problem = error.message;
+  renderSyncBar();
+  if (error.status !== 401 || Date.now() - net.renewedAt < 60000) return;
+  net.renewedAt = Date.now();
+  loginEnded = true;
+  // Works: load the board with the new token. Refused: Supabase signs this device out, which opens the gate.
+  const { data, error: refused } = await supabase.auth.refreshSession().catch(failure => ({ error: failure }));
+  if (refused || !data?.session) return;
+  loginEnded = false;
+  queueRefresh(0);
+}
+$('syncRetryBtn').onclick = () => { net.renewedAt = 0; queueRefresh(0); };
 async function refreshLive() {
   if (!state.role) return;
   // Signed in offline on an expired token: wait for Supabase to renew it, then start properly.
@@ -452,7 +480,14 @@ function startLive(userId) {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'order_signals' }, () => queueRefresh())
     .subscribe(status => { if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') setLive(false); });
   // Polling backs up realtime (e.g. after a phone sleeps); requests stay well under the API rate limit.
-  pollTimer = setInterval(() => { if (!document.hidden) queueRefresh(0); }, 20000);
+  // Behind another window it still checks once a minute, so the new-order sound doesn't rely on realtime alone.
+  let polledAt = 0;
+  pollTimer = setInterval(() => {
+    renderSyncBar();
+    if (document.hidden && Date.now() - polledAt < 55000) return;
+    polledAt = Date.now();
+    queueRefresh(0);
+  }, 20000);
 }
 function stopLive() {
   clearInterval(pollTimer); pollTimer = null;
@@ -571,7 +606,9 @@ async function refreshBoard() {
   if (version !== boardVersion) return;
   boardOrders = [...new Map(orders.map(order => [order.id, order])).values()];
   net.lastSync = new Date().toISOString();
+  net.checkedAt = Date.now(); net.problem = null;
   setOffline(false);
+  renderSyncBar();
   saveBoard(boardOrders);
   await updateTakeaways();
   if (version !== boardVersion) return;
@@ -586,7 +623,8 @@ async function refreshBoard() {
   // Columns list oldest first, so bring a just-arrived card into view for its flash.
   const newest = fresh.at(-1) && document.querySelector(`#orderBoard [data-open="${CSS.escape(fresh.at(-1).id)}"]`);
   newest?.scrollIntoView({ block: 'nearest' });
-  if (isManager() && state.section === 'orders' && state.ordersView === 'board') await refreshTodayStats(version).catch(error => { if (!isOfflineError(error)) throw error; });
+  // The day's totals are extra: staff without Reports are refused them, and that must not mark the board as down.
+  if (isManager() && can('reports') && state.section === 'orders' && state.ordersView === 'board') await refreshTodayStats(version).catch(() => {});
 }
 
 // The device's copy of the board, plus details only for orders still on it.

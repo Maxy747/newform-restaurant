@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {groupOrders,findNewOrders,ageLabel,buildMenuRow,menuPrices} from '../admin-policy.js';
+import {groupOrders,findNewOrders,staleBoard,ageLabel,buildMenuRow,menuPrices} from '../admin-policy.js';
 import {cashOption,stepTimes,trackingCopy,deliveryEta} from '../oms-policy.js';
 import {createLocationSharer} from '../live-location.js';
+import {createOmsApi} from '../oms-client.js';
+import {readFileSync} from 'node:fs';
 
 const order=(id,status,minutesAgo,extra={})=>({id,order_status:status,order_type:'delivery',created_at:new Date(Date.now()-minutesAgo*60000).toISOString(),...extra});
 
@@ -92,4 +94,27 @@ test('rider location sharing: starts on demand, sends about every 15 s, stops wh
  sharer.setOrders(['o2']);sharer.start();watcher.fail({code:1});
  assert.equal(sharer.sharing(),false);assert.match(sharer.problem(),/blocked/);
  assert.equal(intervals.length,2);
+});
+
+test('a board that stopped updating says so, but not when offline or after a short blip',()=>{
+ const now=1e9,ago=s=>now-s*1000;
+ assert.equal(staleBoard({offline:false,checkedAt:ago(20),problem:'Refused',now}),null);
+ assert.match(staleBoard({offline:false,checkedAt:ago(40),problem:'Refused',now}),/New orders may be missing here\. \(Refused\)/);
+ assert.equal(staleBoard({offline:false,checkedAt:ago(60),now}),null,'no refusal yet: wait longer');
+ assert.match(staleBoard({offline:false,checkedAt:ago(300),now}),/^Not updating for 5 minutes/);
+ assert.equal(staleBoard({offline:true,checkedAt:ago(300),problem:'Refused',now}),null,'the offline bar covers it');
+ assert.equal(staleBoard({offline:false,checkedAt:0,now}),null);
+});
+
+test('API refusals carry the HTTP status, so an ended login is recognised',async()=>{
+ const api=createOmsApi({functions:{invoke:async()=>({error:{message:'non-2xx',context:{status:401,json:async()=>({error:'Your session expired. Sign in again.'})}}})}},true);
+ await assert.rejects(api('list'),error=>error.status===401&&/session expired/.test(error.message));
+});
+
+test('signing out only affects the device it is pressed on',()=>{
+ // supabase-js signs the account out on every device unless told otherwise.
+ for(const file of ['admin.js','orders.js']) {
+  const calls=readFileSync(new URL('../'+file,import.meta.url),'utf8').match(/auth\.signOut\([^)]*\)/g);
+  assert.equal(calls.length,1);assert.match(calls[0],/scope:\s*'local'/);
+ }
 });
