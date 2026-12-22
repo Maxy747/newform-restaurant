@@ -1670,7 +1670,7 @@ function updateClosedNotice() {
   const status = ordering.getShop();
   notice.hidden = status.open;
   notice.querySelector('span').textContent = status.manual
-    ? "We're not taking online orders right now. Please check back soon or call 7593 881 112."
+    ? "We're not taking online orders right now. Please check back soon."
     : `We're closed right now. Online orders open again at ${OPENS_AT}, browse the menu meanwhile.`;
 }
 

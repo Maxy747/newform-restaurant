@@ -44,8 +44,6 @@
 .splash-cta i { transition: transform .2s ease; }
 .splash-cta:hover i { transform: translateX(4px); }
 .splash-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 6px 0 0; font-size: .82rem; color: rgba(255, 255, 255, .78); }
-.splash-meta a { color: #fff; font-weight: 700; text-decoration: none; }
-.splash-meta a:hover { text-decoration: underline; }
 .splash-meta i { margin-right: 4px; color: #ffcf8a; }
 /* Slide indicator: one bar per photo, the active one fills over the slide's lifetime. */
 .splash-dots { position: absolute; top: max(20px, env(safe-area-inset-top)); left: 50%; display: flex; gap: 6px; transform: translateX(-50%); }
