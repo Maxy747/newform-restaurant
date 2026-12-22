@@ -3,7 +3,7 @@ import { createOmsApi, isOfflineError } from './oms-client.js';
 import { indexedStore } from './offline-store.js';
 import { createOutbox, applyChanges } from './outbox.js';
 import { escapeHTML as e, money, statusLabel as label, nextStatuses, canClaim, indiaDayRange, stepTimes, orderNumber, orderRef, shopStatus, OPENS_AT, CLOSES_AT } from './oms-policy.js';
-import { ADMIN_THEMES, readAdminTheme, saveAdminTheme, BOARD_COLUMNS, groupOrders, findNewOrders, ageLabel, minutesSince, refundSummary, alreadyReached, kitchenStep, entrySteps } from './admin-policy.js';
+import { ADMIN_THEMES, readAdminTheme, saveAdminTheme, BOARD_COLUMNS, groupOrders, findNewOrders, ageLabel, minutesSince, refundSummary, autoRefundNote, alreadyReached, kitchenStep, entrySteps } from './admin-policy.js';
 import { kitchenBillHTML, staffBillHTML } from './kitchen-bill.js';
 import { createPrinter, billsFor, PRINTER_ROLES, readPrinterSettings } from './printers.js';
 import { createPrinterSettings } from './admin-printers.js';
@@ -483,6 +483,7 @@ function itemList(order) {
 }
 
 // Pay before confirming: what's still to collect, and the button staff press when a UPI payment arrives.
+const paidOnline = order => (order.payment_method === 'razorpay' && order.payment_status === 'paid') || (order.advance_method === 'razorpay' && Number(order.advance_paid) > 0);
 const cashDue = order => Math.max(0, Number(order.total) - Number(order.advance_paid || 0));
 const advanceChip = order => Number(order.advance_paid) > 0 && order.payment_status !== 'paid' ? `<span class="adm-chip">${money(order.advance_paid)} paid · ${money(cashDue(order))} due</span>` : '';
 const upiButton = order => order.order_status === 'awaiting_payment' && order.advance_method === 'upi' && isManager()
@@ -890,8 +891,9 @@ async function sendEntry(entry) {
     }
   };
   if (entry.cash) await step({ cash: true }, () => api('cash', { id: entry.orderId }));
-  for (const status of entrySteps(entry)) await step({ status }, () => api('transition', { id: entry.orderId, status }));
-  return { ok: true };
+  let refund = null; // cancelling an order that was paid online also refunds it
+  for (const status of entrySteps(entry)) await step({ status }, async () => { refund = (await api('transition', { id: entry.orderId, status }))?.refund || refund; });
+  return { ok: true, refund };
 }
 
 function syncedMessage(entry, response) {
@@ -904,7 +906,7 @@ async function flushOutbox() {
   if (!state.userId || !state.role || net.sessionless) return;
   const userId = state.userId;
   const result = await outbox.flush(userId, {
-    onSent: (entry, response) => { const message = syncedMessage(entry, response); if (message) toast(message, 'success'); },
+    onSent: (entry, response) => { const message = syncedMessage(entry, response); if (message) toast(message, 'success'); const note = autoRefundNote(response?.refund); if (note) toast(`${entry.label}. ${note.text}`, note.tone); },
     onFailed: (entry, error) => toast(`Couldn't sync ${entry.label}: ${error.message}`, 'error'),
   }).catch(() => ({ sent: 0, offline: false }));
   if (userId !== state.userId) return;
@@ -1081,7 +1083,7 @@ async function requestStatus(order, status) {
     return queueChange(order, { status }, `${orderNumber(order)} cooked → Ready`);
   }
   if (status === 'cancelled') {
-    const choice = await ask({ title: `Cancel ${orderNumber(order)}?`, message: 'The customer will see this order as cancelled.', choices: [{ label: 'Cancel order', value: 'yes', tone: 'danger' }, { label: 'Keep order', value: null }] });
+    const choice = await ask({ title: `Cancel ${orderNumber(order)}?`, message: `The customer will see this order as cancelled.${state.config.autoRefund && paidOnline(order) ? ' What they paid online is refunded automatically, and a refund can\'t be undone.' : ''}`, choices: [{ label: 'Cancel order', value: 'yes', tone: 'danger' }, { label: 'Keep order', value: null }] });
     if (!choice) return;
     return queueChange(order, { status }, `${orderNumber(order)} cancelled`);
   }

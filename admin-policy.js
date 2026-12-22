@@ -96,6 +96,15 @@ export function refundSummary(payment, refunds = []) {
   return { paid, refunded, remaining, confirming: refunds.some(refund => refund.status === 'requested') };
 }
 
+// What staff are told after cancelling an order that was paid online (oms-api's automatic refund). Null = nothing was paid.
+export function autoRefundNote(refund) {
+  if (!refund) return null;
+  const amount = refund.amount_paise ? `₹${(refund.amount_paise / 100).toFixed(2)}` : 'The online payment';
+  if (['pending', 'processed'].includes(refund.status)) return { text: `${amount} is being refunded to the customer.`, tone: 'success' };
+  if (refund.status === 'failed') return { text: `Razorpay refused the refund of ${amount}. An admin needs to open the order and press Refund.`, tone: 'error' };
+  return { text: 'The refund is not confirmed yet. An admin needs to open the order and press Refund; it can\'t refund twice.', tone: 'error' };
+}
+
 // A queued step that the server refuses may simply have been done already (from another device,
 // or by an earlier send whose reply was lost). Then the step needs no retry.
 const STEP_ORDER = ['awaiting_payment', 'new', 'confirmed', 'preparing', 'ready', 'out_for_delivery', 'completed'];

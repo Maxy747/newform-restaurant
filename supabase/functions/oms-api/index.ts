@@ -4,7 +4,7 @@ import {roadQuote} from '../_shared/delivery.js';
 import {shopStatus,ORDERING_MODES} from '../_shared/hours.js';
 import {normalizeBillingSettings} from '../_shared/billing.js';
 import {parseOrigins,originAllowed,corsOrigin} from '../_shared/origins.js';
-import {providerPaymentStatus,refundPaise,refundRejected,refundStatus,matchingRefund} from '../_shared/refunds.js';
+import {refundPaise,refundStatus,refundSteps} from '../_shared/refunds.js';
 
 const origins=parseOrigins(Deno.env.get('SITE_ORIGINS'),Deno.env.get('SITE_ORIGIN'));
 // Access-Control-Allow-Origin is set per request in Deno.serve below (it depends on the caller's origin).
@@ -20,6 +20,11 @@ const ACCESS_KEYS=['counter','tickets','drivers','reports','billing','menu','sto
 const TEAM_ROLES=['admin','staff','kitchen','none'];
 // Welcome splash styles (see checkout_settings.splash_style).
 const SPLASH_STYLES=['classic','modern','modern-alt'];
+const refunding=refundSteps({razorpay,rpc});
+const autoRefund=async(orderId:string,actor:string|null=null)=>{
+ try { return await refunding.refundCancelled(orderId,actor); }
+ catch(error) { console.error('order.auto_refund_failed',{id:orderId,message:error instanceof Error?error.message:'Unknown error'}); return {status:'error'}; }
+};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers});
 Deno.serve(async req=>{
  const response=await handle(req);
@@ -65,7 +70,7 @@ async function handle(req:Request):Promise<Response>{
   const denied=()=>json({error:'The owner has not turned this on for restaurant admins'},403);
   if(body.action==='config') {
    const current=await settings();
-   return json({role,codEnabled:current.cod_enabled,deliveryEnabled:deliveryOn(current),orderingMode:orderingMode(current),shopOpen:shopStatus(orderingMode(current)).open,siteTheme:SITE_THEMES.includes(current.site_theme)?current.site_theme:'light',siteUi:SITE_UIS.includes(current.site_ui)?current.site_ui:'modern',splashStyle:SPLASH_STYLES.includes(current.splash_style)?current.splash_style:'classic',sitePages:SITE_PAGES.includes(current.site_pages)?current.site_pages:'single',stockTag:current.show_stock_tag!==false,prepayRequired:current.prepay_required===true,partialPayment:current.partial_payment===true,advancePercent:Number(current.advance_percent??50),upiId:current.upi_id||null,upiName:current.upi_name||null,deliveryMaxKm:deliveryPricing(current).maxKm,deliveryPerKm:deliveryPricing(current).perKm,owner,access:['admin','staff'].includes(role)?(owner?Object.fromEntries(ACCESS_KEYS.map(k=>[k,true])):current.admin_access||{}):undefined,adminAccess:owner?current.admin_access||{}:undefined,payments:paymentConfigured(),deliveryRouting:Boolean(Deno.env.get('ORS_API_KEY')),testMode:!(Deno.env.get('RAZORPAY_KEY_ID')||'').startsWith('rzp_live_')});
+   return json({role,codEnabled:current.cod_enabled,deliveryEnabled:deliveryOn(current),orderingMode:orderingMode(current),shopOpen:shopStatus(orderingMode(current)).open,siteTheme:SITE_THEMES.includes(current.site_theme)?current.site_theme:'light',siteUi:SITE_UIS.includes(current.site_ui)?current.site_ui:'modern',splashStyle:SPLASH_STYLES.includes(current.splash_style)?current.splash_style:'classic',sitePages:SITE_PAGES.includes(current.site_pages)?current.site_pages:'single',stockTag:current.show_stock_tag!==false,prepayRequired:current.prepay_required===true,partialPayment:current.partial_payment===true,advancePercent:Number(current.advance_percent??50),upiId:current.upi_id||null,upiName:current.upi_name||null,deliveryMaxKm:deliveryPricing(current).maxKm,deliveryPerKm:deliveryPricing(current).perKm,owner,access:['admin','staff'].includes(role)?(owner?Object.fromEntries(ACCESS_KEYS.map(k=>[k,true])):current.admin_access||{}):undefined,adminAccess:owner?current.admin_access||{}:undefined,payments:paymentConfigured(),autoRefund:true,deliveryRouting:Boolean(Deno.env.get('ORS_API_KEY')),testMode:!(Deno.env.get('RAZORPAY_KEY_ID')||'').startsWith('rzp_live_')});
   }
   if(body.action==='set_admin_access') {
    if(!owner) return json({error:'Owner access required'},403);
@@ -330,7 +335,7 @@ async function handle(req:Request):Promise<Response>{
    const issued=['kitchen','delivery'].includes(role)?null:await db.from('invoices').select('id,invoice_no').eq('order_id',order.id).maybeSingle();
    // Online payment and refunds for managers (refunds needs the 20261020090000_razorpay_refunds migration; ignored before it).
    let payment=null,refunds:any[]=[];
-   if(manager&&order.payment_method==='razorpay') {
+   if(manager&&(order.payment_method==='razorpay'||order.advance_method==='razorpay')) {
     payment=checked(await db.from('payments').select('amount_paise,refunded_paise,status').eq('order_id',order.id).maybeSingle());
     const rows=await db.from('refunds').select('id,request_id,amount_paise,reason,status,razorpay_refund_id,failure_reason,created_at').eq('order_id',order.id).order('created_at');
     if(!rows.error) refunds=rows.data;
@@ -361,6 +366,8 @@ async function handle(req:Request):Promise<Response>{
    if(!userId||role==='customer') return json({error:'Staff access required'},403);
    await rpc('oms_change_order',{p_id:order.id,p_actor:userId,p_status:body.status||null,p_cash:body.action==='cash'});
    console.info('order.updated',{id:order.id,action:body.action});
+   // Cancelling refunds what was paid online. The cancellation is already saved, so a refund problem is reported, not thrown.
+   if(body.action==='transition'&&body.status==='cancelled') return json({ok:true,refund:await autoRefund(order.id,userId)});
    return json({ok:true});
   }
   // Staff move an order's pin after the customer phones with a correction; the fee stays as agreed.
@@ -394,40 +401,16 @@ async function handle(req:Request):Promise<Response>{
   // Admin refund of an online payment, full or partial (requires the 20261020090000_razorpay_refunds migration).
   if(body.action==='refund') {
    if(!await can('money')) return denied();
-   const listed=async(paymentId:string)=>razorpay(`payments/${paymentId}/refunds?count=100`);
-   const record=(row:any,refund:any)=>rpc('oms_record_refund',{p_refund:row.id,p_rz_refund:refund.id,p_status:refundStatus(refund),p_failure:refund.status==='failed'?'Razorpay reported the refund as failed':null});
-   // The row id is the Razorpay receipt: look for an earlier attempt's refund first, and a retry can't create a second one.
-   const settle=async(row:any,paymentId:string)=>{
-    const earlier=matchingRefund(await listed(paymentId),row.id);
-    if(earlier) { await record(row,earlier); return earlier; }
-    try {
-     const created=await razorpay(`payments/${paymentId}/refund`,{method:'POST',body:JSON.stringify({amount:row.amount_paise,speed:'normal',receipt:row.id,notes:{restaurant_order:row.order_id,reason:row.reason}})});
-     await record(row,created);
-     return created;
-    } catch(error) {
-     if(!refundRejected(error)) throw new Error("Razorpay didn't confirm the refund. Press Refund again: retrying is safe and won't refund twice.");
-     const raced=matchingRefund(await listed(paymentId),row.id); // a concurrent retry may have created it
-     if(raced) { await record(row,raced); return raced; }
-     const reason=(error as any).description||'no reason given';
-     await rpc('oms_record_refund',{p_refund:row.id,p_rz_refund:null,p_status:'failed',p_failure:reason});
-     throw new Error('Razorpay refused the refund: '+reason);
-    }
-   };
    const amount=refundPaise(body.amount),requestId=requireUUID(body.requestId);
    const payment=checked(await db.from('payments').select('razorpay_payment_id').eq('order_id',order.id).maybeSingle());
    if(!payment?.razorpay_payment_id) throw new Error('Only paid online orders can be refunded');
    // Finish any earlier attempt on this order that Razorpay never confirmed before reserving more.
    const stale=checked(await db.from('refunds').select('*').eq('order_id',order.id).eq('status','requested').neq('request_id',requestId));
-   for(const row of stale) await settle(row,payment.razorpay_payment_id);
+   for(const row of stale) await refunding.settle(row,payment.razorpay_payment_id);
    const claim=await rpc('oms_request_refund',{p_actor:userId,p_order:order.id,p_request:requestId,p_amount:amount,p_reason:typeof body.reason==='string'?body.reason.slice(0,200):''});
-   const refund=claim.status==='requested'?await settle(claim,claim.payment_id):{id:claim.razorpay_refund_id,status:claim.status};
+   const refund=claim.status==='requested'?await refunding.settle(claim,claim.payment_id):{id:claim.razorpay_refund_id,status:claim.status};
    console.info('order.refund',{id:order.id,refund:refund.id});
-   // The webhook also does this; syncing now shows the refunded amount straight away.
-   try {
-    const p=await razorpay('payments/'+claim.payment_id);
-    const status=providerPaymentStatus(p);
-    if(refund.id&&status==='refunded') await rpc('oms_apply_payment',{p_event:'refund:'+refund.id,p_rz_order:p.order_id,p_payment:p.id,p_amount:p.amount,p_currency:p.currency,p_status:status,p_refunded:p.amount_refunded||0});
-   } catch(error) { console.error('order.refund_sync_failed',{id:order.id,message:error instanceof Error?error.message:'Unknown error'}); }
+   await refunding.sync(order.id,claim.payment_id,refund.id);
    return json({refund:{id:refund.id,status:refundStatus(refund)}});
   }
   // Staff confirm a UPI payment (full or advance) arrived; the order then goes to the kitchen.
@@ -458,6 +441,7 @@ async function handle(req:Request):Promise<Response>{
    const provider=await razorpay('payments/'+body.razorpay_payment_id);
    if(provider.order_id!==payment.razorpay_order_id||provider.amount!==payment.amount_paise||provider.currency!=='INR') throw new Error('Payment details do not match');
    if(provider.status==='captured') await rpc('oms_apply_payment',{p_event:'verify:'+provider.id,p_rz_order:provider.order_id,p_payment:provider.id,p_amount:provider.amount,p_currency:provider.currency,p_status:'paid',p_refunded:0});
+   if(provider.status==='captured') await autoRefund(order.id); // staff may have cancelled while the customer was paying
    return json({paid:provider.status==='captured',pending:provider.status!=='captured'});
   }
   return json({error:'Unknown action'},400);

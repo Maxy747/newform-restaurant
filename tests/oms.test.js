@@ -933,5 +933,64 @@ test('PostgreSQL migration and order/payment/RLS lifecycle',async t=>{
   await change(delivery,null,true);await change(delivery,'completed');
   assert.equal(await spot(),undefined,'forgotten once delivered');
  });
+ await t.test('cancelling an order paid online claims one automatic refund of what is left',async()=>{
+  const migration=await readFile(new URL('../supabase/migrations/20261222070000_auto_refund_on_cancel.sql',import.meta.url),'utf8');
+  await db.exec(migration);await db.exec(migration); // safe to re-run
+  await q('update public.checkout_settings set prepay_required=true,partial_payment=true,advance_percent=50');
+  await q("insert into public.restaurant_roles(user_id,role) values($1,'staff') on conflict(user_id) do update set role='staff'",[user]);
+  let n=0;
+  const place=async(plan='full')=>{
+   const rz='order_auto_'+(++n);
+   const id=(await q('select public.oms_create_order($1,$2,$3,$4,$5,$6) id',[user,crypto.randomUUID(),'a7'.repeat(32),JSON.stringify({name:'Test Customer',phone:'9999999999',order_type:'takeaway',pay_plan:plan}),JSON.stringify([{id:'prepay-item',quantity:2}]),'razorpay']))[0].id;
+   await q('update public.payments set razorpay_order_id=$1 where order_id=$2',[rz,id]);
+   return {id,rz,amount:Number((await q('select amount_paise from public.payments where order_id=$1',[id]))[0].amount_paise)};
+  };
+  const pay=(o,status='paid',refunded=0)=>q('select public.oms_apply_payment($1,$2,$3,$4,$5,$6,$7)',[crypto.randomUUID(),o.rz,'pay_'+o.rz.replaceAll('_',''),o.amount,'INR',status,refunded]);
+  const cancel=o=>q('select public.oms_change_order($1,$2,$3,false)',[o.id,user,'cancelled']); // user is staff, not admin
+  const auto=async(o,actor=user)=>(await q('select public.oms_auto_refund($1,$2) r',[o.id,actor]))[0].r;
+  const record=(row,rz,status)=>q('select public.oms_record_refund($1,$2,$3,$4)',[row,rz,status,null]);
+  await db.exec('set role service_role');
+
+  const full=await place();
+  assert.deepEqual(await auto(full),[]); // not paid
+  await pay(full);
+  assert.deepEqual(await auto(full),[]); // paid but not cancelled
+  await cancel(full);
+  const [row,...rest]=await auto(full);
+  assert.equal(rest.length,0);
+  assert.deepEqual([Number(row.amount_paise),row.automatic,row.requested_by,row.payment_id],[full.amount,true,user,'pay_orderauto1']);
+  assert.equal((await auto(full,null))[0].id,row.id); // a retry gets the same refund
+  await record(row.id,'rfnd_autoone','processed');
+  assert.deepEqual(await auto(full),[]);
+  assert.equal((await q('select count(*)::int n from public.refunds where order_id=$1',[full.id]))[0].n,1);
+
+  // Only what an earlier partial refund left; if Razorpay refuses, it isn't tried again and an admin can refund.
+  const part=await place();
+  await pay(part);await pay(part,'refunded',10000);await cancel(part);
+  const [left]=await auto(part);
+  assert.equal(Number(left.amount_paise),part.amount-10000);
+  await record(left.id,null,'failed');
+  assert.deepEqual(await auto(part),[]);
+  assert.ok((await q('select public.oms_request_refund($1,$2,$3,$4,$5) r',[admin,part.id,crypto.randomUUID(),part.amount-10000,'Order cancelled']))[0].r.id);
+
+  // The payment lands after the cancellation (webhook: no actor). An online advance counts too.
+  const late=await place();
+  await cancel(late);assert.deepEqual(await auto(late,null),[]);
+  await pay(late);
+  assert.equal(Number((await auto(late,null))[0].amount_paise),late.amount);
+  assert.equal((await q('select order_status from public.orders where id=$1',[late.id]))[0].order_status,'cancelled');
+  const advance=await place('advance');
+  await pay(advance);await cancel(advance);
+  const [adv]=await auto(advance);
+  assert.equal(Number(adv.amount_paise),advance.amount);
+  await record(adv.id,null,'failed');
+  assert.ok((await q('select public.oms_request_refund($1,$2,$3,$4,$5) r',[admin,advance.id,crypto.randomUUID(),advance.amount,'Order cancelled']))[0].r.id);
+
+  await db.exec('reset role');
+  await db.exec('set role authenticated');
+  await assert.rejects(auto(full),/permission denied/);
+  await db.exec('reset role');
+  await q('update public.checkout_settings set prepay_required=false,partial_payment=false,advance_percent=50');
+ });
  } finally {await db.close();}
 });
