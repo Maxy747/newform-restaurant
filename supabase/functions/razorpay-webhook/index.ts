@@ -1,6 +1,6 @@
-import {rpc,razorpay} from '../_shared/server.js';
+import {db,checked,rpc,razorpay} from '../_shared/server.js';
 import {validHmac,sha256} from '../_shared/security.js';
-import {providerPaymentStatus,refundStatus} from '../_shared/refunds.js';
+import {providerPaymentStatus,refundStatus,refundSteps} from '../_shared/refunds.js';
 Deno.serve(async req=>{
  if(req.method!=='POST') return new Response('Method not allowed',{status:405});
  const raw=await req.text();
@@ -22,6 +22,13 @@ Deno.serve(async req=>{
   const p=await razorpay('payments/'+paymentId);
   const status=providerPaymentStatus(p);
   if(status) await rpc('oms_apply_payment',{p_event:req.headers.get('x-razorpay-event-id')||await sha256(raw),p_rz_order:p.order_id,p_payment:p.id,p_amount:p.amount,p_currency:p.currency,p_status:status,p_refunded:p.amount_refunded||0});
+  // Money that arrives after the order was cancelled goes straight back. Unconfirmed refunds answer 500 so Razorpay
+  // sends the event again, which finishes the same refund.
+  if(status&&status!=='failed') {
+   const paid=checked(await db.from('payments').select('order_id').eq('razorpay_order_id',p.order_id).maybeSingle());
+   const refund=paid&&await refundSteps({razorpay,rpc}).refundCancelled(paid.order_id);
+   if(refund?.status==='requested') throw new Error('Refund not confirmed yet');
+  }
   return Response.json({received:true});
  } catch(error) {
   console.error('payment.webhook_failed',{message:error instanceof Error?error.message:'Unknown error'});

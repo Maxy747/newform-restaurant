@@ -92,7 +92,7 @@ async function oms(body) {
   const r = role();
   const view = order => r === 'kitchen' ? kitchenRedact(withDriver(order)) : withDriver(order);
   switch (body.action) {
-    case 'config': return { role: signedIn() ? r : 'customer', codEnabled, deliveryEnabled, orderingMode: mockOrderingMode(), siteTheme, siteUi, splashStyle, sitePages, stockTag, deliveryMaxKm, deliveryPerKm, ...paymentRules, owner: signedIn() && mockOwner(), access: ['admin', 'staff'].includes(r) ? (mockOwner() ? Object.fromEntries(ACCESS_KEYS.map(k => [k, true])) : adminAccess) : undefined, adminAccess: mockOwner() ? adminAccess : undefined, payments: false, testMode: true, deliveryRouting: true };
+    case 'config': return { role: signedIn() ? r : 'customer', codEnabled, deliveryEnabled, orderingMode: mockOrderingMode(), siteTheme, siteUi, splashStyle, sitePages, stockTag, deliveryMaxKm, deliveryPerKm, ...paymentRules, owner: signedIn() && mockOwner(), access: ['admin', 'staff'].includes(r) ? (mockOwner() ? Object.fromEntries(ACCESS_KEYS.map(k => [k, true])) : adminAccess) : undefined, adminAccess: mockOwner() ? adminAccess : undefined, payments: false, autoRefund: true, testMode: true, deliveryRouting: true };
     case 'set_cod': codEnabled = body.enabled; return { codEnabled };
     case 'set_admin_access': adminAccess = Object.fromEntries(ACCESS_KEYS.map(k => [k, body.access?.[k] === true])); try { localStorage.setItem('mock_admin_access', JSON.stringify(adminAccess)); } catch { /* ignore */ } return { adminAccess };
     case 'team': return { team };
@@ -295,7 +295,15 @@ async function oms(body) {
       order.order_status = body.status; order.updated_at = new Date().toISOString();
       events[order.id].push({ id: events[order.id].length + 1, event_type: 'order.' + body.status, detail: body.status, created_at: order.updated_at });
       if (order.order_status === 'completed' && order.payment_status === 'paid') issueInvoice(order);
-      signal(); return { ok: true };
+      let refund = null;
+      const paid = payments[order.id];
+      if (order.order_status === 'cancelled' && paid?.status === 'paid' && paid.amount_paise > paid.refunded_paise) {
+        const left = paid.amount_paise - paid.refunded_paise;
+        refunds[order.id].push({ id: 'rf-' + Date.now(), request_id: 'auto-' + order.id, amount_paise: left, reason: 'Order cancelled', status: 'processed', razorpay_refund_id: 'rfnd_auto', failure_reason: null, created_at: order.updated_at });
+        paid.refunded_paise = paid.amount_paise; paid.status = order.payment_status = 'refunded';
+        refund = { amount_paise: left, status: 'processed' };
+      }
+      signal(); return { ok: true, refund };
     }
     case 'cash': {
       const order = orders.find(o => o.id === body.id);
