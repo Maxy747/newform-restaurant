@@ -1691,8 +1691,6 @@ body:has(.cart-drawer.active) .mobile-cart-cta { display: none; }
 .track-whatsapp p { margin: 0; flex: 1 1 200px; font-size: .85rem; color: var(--text-muted); }
 .track-live { display: flex; align-items: center; gap: 8px; font-size: .78rem; color: var(--text-muted); }
 .track-live span { width: 8px; height: 8px; border-radius: 50%; background: #34c08a; animation: track-pulse 1.6s ease-in-out infinite; }
-.track-help { font-size: .82rem; color: var(--text-muted); }
-.track-help a { color: var(--gold-primary); font-weight: 700; }
 .admin-link-btn { padding: 8px 16px; text-decoration: none; }
 .delivery-off-note { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; border: 1px solid #f59e0b55; background: #f59e0b14; color: var(--text-main); font-size: .85rem; font-weight: 600; }
 .delivery-off-note[hidden] { display: none; }
@@ -1972,8 +1970,6 @@ footer {
 .splash-look:hover { background: rgba(255, 255, 255, .22); border-color: #fff; }
 .splash-look:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 .splash-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 6px 0 0; font-size: .82rem; color: rgba(255, 255, 255, .78); }
-.splash-meta a { color: #fff; font-weight: 700; text-decoration: none; }
-.splash-meta a:hover { text-decoration: underline; }
 .splash-meta i { margin-right: 4px; color: #ffcf8a; }
 /* Slide indicator: one bar per photo, the active one fills over the slide's lifetime. */
 .splash-dots { position: absolute; top: max(20px, env(safe-area-inset-top)); left: 50%; display: flex; gap: 6px; transform: translateX(-50%); }

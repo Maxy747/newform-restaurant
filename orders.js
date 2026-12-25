@@ -355,8 +355,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
    <p class="track-pay${unpaid?'':' is-paid'}"><i class="fa-solid ${unpaid?'fa-wallet':'fa-circle-check'}"></i> ${e(payNote)}</p>
    ${invoice?`<a class="btn-minimal track-invoice" href="invoice.html?order=${e(encodeURIComponent(o.id))}" target="_blank" rel="noopener"><i class="fa-solid fa-file-invoice"></i> VIEW INVOICE ${e(invoice.invoice_no)}</a>`:''}</section>
    <section class="track-card"><h4>${e(label(o.order_type).toUpperCase())}</h4><p>${e(o.customer_name||'')}${o.phone?' · '+e(o.phone):''}${o.table_number?'<br>Table '+e(o.table_number):''}${o.delivery_address?'<br>'+e(o.delivery_address):''}</p></section>
-   ${live?'<p class="track-live"><span></span> Updates automatically while this screen is open</p>':''}
-   <p class="track-help">Questions? Call <a href="tel:7593881112">7593 881 112</a></p>`;
+   ${live?'<p class="track-live"><span></span> Updates automatically while this screen is open</p>':''}`;
   if($('payOrderBtn'))$('payOrderBtn').onclick=run(()=>pay(o));
   if($('sendWhatsAppOrder'))$('sendWhatsAppOrder').href='https://wa.me/917593881112?text='+encodeURIComponent(`NEWFORM ORDER ${orderNumber(o)} (Ref ${orderRef(o)})\n${o.items.map(i=>`${i.quantity} × ${i.name} (${i.portion||'single'})`).join('\n')}\nTotal: ${money(o.total)}\n${o.customer_name}, ${o.phone}\n${o.delivery_address||label(o.order_type)}`);
   // Keep unsent messages and keyboard focus intact during realtime refreshes.
