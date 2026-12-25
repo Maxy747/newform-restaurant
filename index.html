@@ -382,7 +382,7 @@
   <section id="contactSection" class="site-section contact-section" aria-labelledby="contactTitle" data-page="contact">
     <div class="section-wrap">
       <span class="section-kicker">CONTACT</span>
-      <h2 id="contactTitle" class="section-title">Visit or message us</h2>
+      <h2 id="contactTitle" class="section-title">Visit us</h2>
       <div class="contact-grid">
         <article class="contact-card">
           <h3><i class="fa-regular fa-clock" aria-hidden="true"></i> Opening hours</h3>
@@ -404,14 +404,6 @@
             <a class="contact-btn contact-btn-primary" href="#menuSection"><i class="fa-solid fa-utensils" aria-hidden="true"></i> See the menu</a>
           </div>
           <p class="contact-note">Delivery within <span data-delivery-km>6</span> km · ₹<span data-delivery-rate>20</span> per km</p>
-        </article>
-        <article class="contact-card">
-          <h3><i class="fa-brands fa-whatsapp" aria-hidden="true"></i> WhatsApp &amp; events</h3>
-          <div class="contact-actions contact-actions-stack">
-            <a class="contact-btn contact-btn-whatsapp" href="https://wa.me/917593881112" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-whatsapp" aria-hidden="true"></i> Chat on WhatsApp</a>
-            <a class="contact-btn" href="https://wa.me/917593881112?text=Hi%20NEWFORM%2C%20I%27d%20like%20to%20enquire%20about%20catering%20for%20an%20event." target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-champagne-glasses" aria-hidden="true"></i> Catering &amp; events</a>
-          </div>
-          <p class="contact-note">Weddings, functions and tour groups</p>
         </article>
       </div>
       <div class="social-row">
@@ -510,8 +502,8 @@
         <button type="button" id="saveDeliveryBtn" class="btn-minimal" hidden>SAVE DETAILS</button>
         </div>
         <div id="tableNumberField" hidden><label for="tableNumber">TABLE NUMBER</label><input id="tableNumber" class="form-control" maxlength="20" placeholder="e.g. 4"></div>
+        <p id="noPayMethod" class="delivery-off-note" role="status" hidden></p>
         <div class="checkout-methods" aria-label="Payment method">
-          <label class="checkout-method"><input type="radio" name="paymentMethod" value="whatsapp" checked><i class="fa-brands fa-whatsapp"></i><span>WhatsApp<small>Confirm on chat</small></span></label>
           <label class="checkout-method is-disabled"><input type="radio" name="paymentMethod" value="cod" id="codPayment" disabled><i class="fa-solid fa-money-bill-wave"></i><span id="cashMethodText">COD<small>Available from ₹799 onwards</small></span></label>
           <label class="checkout-method" id="upiMethod" hidden><input type="radio" name="paymentMethod" value="upi" id="upiPayment"><i class="fa-solid fa-qrcode"></i><span>UPI<small>GPay, PhonePe, Paytm</small></span></label>
           <label class="checkout-method is-disabled" id="razorpayMethod" hidden><input type="radio" name="paymentMethod" value="razorpay" id="razorpayPayment" disabled><i class="fa-solid fa-credit-card"></i><span>Razorpay<small id="razorpayHint">Setup pending</small></span></label>
