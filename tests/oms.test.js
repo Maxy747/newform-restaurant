@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
-import {validHmac,canViewOrder,canClaim,nextStatuses,publicOrder,sha256} from '../supabase/functions/_shared/security.js';
+import {validHmac,canViewOrder,canClaim,nextStatuses,publicOrder,sha256,customerCancel} from '../supabase/functions/_shared/security.js';
 import {escapeHTML,hasDeliveryDetails,indiaDayRange} from '../oms-policy.js';
 import {createHmac} from 'node:crypto';
 
@@ -906,6 +906,36 @@ test('PostgreSQL migration and order/payment/RLS lifecycle',async t=>{
   assert.deepEqual([a.payment_method,a.order_status],['cod','awaiting_payment']);
   assert.equal(Number(a.advance_due),Math.ceil(Number(a.total)*0.3));
   await q('update public.checkout_settings set prepay_required=false,partial_payment=false,advance_percent=50,upi_id=null');
+ });
+ await t.test('customers cancel only before the restaurant confirms and before any payment',async()=>{
+  const migration=await readFile(new URL('../supabase/migrations/20261222090000_customer_cancel.sql',import.meta.url),'utf8');
+  await db.exec(migration);await db.exec(migration); // safe to re-run
+  const place=async()=>(await q('select public.oms_create_order($1,$2,$3,$4,$5,$6) id',[user,crypto.randomUUID(),'f1'.repeat(32),JSON.stringify({name:'Test Customer',phone:'9999999999',order_type:'takeaway'}),JSON.stringify([{id:'cod-boundary',quantity:1}]),'cash']))[0].id;
+  const cancel=id=>q('select public.oms_customer_cancel($1,$2)',[id,user]);
+  const row=async id=>(await q('select * from public.orders where id=$1',[id]))[0];
+  const matches=async(id,expected)=>assert.equal(customerCancel(await row(id)),expected);
+  await db.exec('set role service_role');
+  const id=await place();
+  await matches(id,'yes');await cancel(id);await cancel(id); // a repeated tap is harmless
+  const o=await row(id);
+  assert.deepEqual([o.order_status,o.cancelled_by_customer],['cancelled',true]);
+  assert.deepEqual((await q("select actor_id,detail from public.order_events where order_id=$1 and event_type='order.cancelled'",[id])),[{actor_id:user,detail:'Cancelled by customer'}]);
+  await assert.rejects(q('select public.oms_change_order($1,$2,$3)',[id,admin,'confirmed']),/Invalid order transition/);
+  const confirmed=await place();
+  await q('select public.oms_change_order($1,$2,$3)',[confirmed,admin,'confirmed']);
+  await matches(confirmed,'confirmed');await assert.rejects(cancel(confirmed),/already confirmed/);
+  const paid=await place();
+  await q('select public.oms_change_order($1,$2,$3,true)',[paid,admin,null]);
+  await matches(paid,'paid');await assert.rejects(cancel(paid),/already paid/);
+  const advance=await place();
+  await q("update public.orders set order_status='awaiting_payment',advance_paid=0 where id=$1",[advance]);await matches(advance,'yes');
+  await q('update public.orders set advance_paid=50 where id=$1',[advance]);await matches(advance,'paid');await assert.rejects(cancel(advance),/already paid/);
+  // Staff cancelling is not marked as the customer's.
+  await q('select public.oms_change_order($1,$2,$3)',[confirmed,admin,'cancelled']);
+  assert.equal((await row(confirmed)).cancelled_by_customer,false);
+  await db.exec('reset role');await db.exec('set role authenticated');
+  await assert.rejects(cancel(paid),/permission denied/);
+  await db.exec('reset role');
  });
  await t.test('live tracking: only the assigned driver shares a position, only while on the way, and it is forgotten after',async()=>{
   const migration=await readFile(new URL('../supabase/migrations/20261221120000_driver_locations.sql',import.meta.url),'utf8');

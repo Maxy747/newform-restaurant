@@ -1,6 +1,7 @@
 // Local-only fake Supabase backend for visual checks: `npx vite --mode mock`.
 // Never bundled in production builds (see vite.config.js). No network calls.
 import { financialYear } from '../billing.js';
+import { customerCancel } from '../supabase/functions/_shared/security.js';
 const role = () => { try { return localStorage.getItem('mock_role') || 'admin'; } catch { return 'admin'; } };
 const signedIn = () => { try { return localStorage.getItem('mock_signed_out') !== '1'; } catch { return true; } };
 const now = Date.now();
@@ -266,7 +267,7 @@ async function oms(body) {
       const online = (r === 'admin' || r === 'staff') && payments[order.id];
       // Live tracking: the rider's last ping (or a made-up spot ~1.8 km out for the seeded order on the way).
       const driverLocation = order.order_status === 'out_for_delivery' ? (pings[order.id] || { latitude: 11.6255, longitude: 76.0935, accuracy_m: 15, updated_at: iso(0) }) : null;
-      return { order: view(order), events: events[order.id] || [], tickets: tickets.filter(t => t.order_id === order.id), invoice: invoice ? { id: invoice.id, invoice_no: invoice.invoice_no } : null, payment: online ? { ...payments[order.id] } : null, refunds: online ? refunds[order.id].map(x => ({ ...x })) : [], driverLocation };
+      return { order: view(order), events: events[order.id] || [], tickets: tickets.filter(t => t.order_id === order.id), invoice: invoice ? { id: invoice.id, invoice_no: invoice.invoice_no } : null, payment: online ? { ...payments[order.id] } : null, refunds: online ? refunds[order.id].map(x => ({ ...x })) : [], driverLocation, cancel: customerCancel(order) };
     }
     case 'driver_ping': {
       const order = orders.find(o => o.id === body.id);
@@ -289,6 +290,13 @@ async function oms(body) {
       if (payment.refunded_paise >= payment.amount_paise) { payment.status = 'refunded'; orders.find(o => o.id === body.id).payment_status = 'refunded'; }
       events[body.id].push({ id: events[body.id].length + 1, event_type: 'refund.processed', detail: `Refund of ₹${(amount / 100).toFixed(2)} processed`, created_at: row.created_at });
       signal(); return { refund: { id: row.razorpay_refund_id, status: row.status } };
+    }
+    case 'customer_cancel': {
+      const order = orders.find(o => o.id === body.id);
+      if (customerCancel(order) !== 'yes') throw new Error("The restaurant has already confirmed this order, so it can't be cancelled here.");
+      order.order_status = 'cancelled'; order.cancelled_by_customer = true; order.updated_at = new Date().toISOString();
+      events[order.id].push({ id: events[order.id].length + 1, event_type: 'order.cancelled', detail: 'Cancelled by customer', created_at: order.updated_at });
+      signal(); return { ok: true };
     }
     case 'transition': {
       const order = orders.find(o => o.id === body.id);

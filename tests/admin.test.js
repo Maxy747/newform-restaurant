@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {groupOrders,findNewOrders,staleBoard,ageLabel,buildMenuRow,menuPrices} from '../admin-policy.js';
+import {groupOrders,findNewOrders,customerCancelled,staleBoard,ageLabel,buildMenuRow,menuPrices} from '../admin-policy.js';
 import {cashOption,stepTimes,trackingCopy,deliveryEta} from '../oms-policy.js';
 import {createLocationSharer} from '../live-location.js';
 import {createOmsApi} from '../oms-client.js';
@@ -22,6 +22,13 @@ test('new-order alerts never fire on first load or for orders already seen',()=>
  assert.deepEqual(findNewOrders(seen,[order('a','new',1)],false),[]);
  assert.deepEqual(findNewOrders(seen,[order('a','new',1),order('b','new',0),order('c','preparing',0)],true).map(o=>o.id),['b']);
  assert.deepEqual(findNewOrders(seen,[order('a','new',1),order('b','confirmed',0)],true),[]);
+});
+
+test('staff hear about an order its customer cancelled once, and not about their own cancellations',()=>{
+ const gone=order('a','cancelled',3,{cancelled_by_customer:true}),before=[order('a','new',3),order('b','new',2)];
+ assert.deepEqual(customerCancelled(before,[gone,order('b','cancelled',2)]).map(o=>o.id),['a']);
+ assert.deepEqual(customerCancelled([gone],[gone]),[]);
+ assert.deepEqual(customerCancelled([],[gone]),[],'never seen here while active');
 });
 
 test('age labels stay short',()=>{

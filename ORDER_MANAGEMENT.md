@@ -75,6 +75,7 @@ Apply `supabase/migrations/20261009150000_counter_billing.sql` after the billing
 - **Admin → Counter** (admins and staff) rings up walk-in **takeaway** or **dine-in** sales. Tap dishes (Qtr/Half/Full where priced), choose cash or UPI, optionally enter cash received to see the change, and confirm the payment.
 - The server prices the sale with the same rules as online checkout (5% GST rounded to the rupee). It saves the order as `source='counter'`, confirmed for the kitchen and paid, all in one transaction. A retried request returns the same sale. Name and phone are optional; walk-ins show as "Walk-in customer".
 - Counter sales are invoiced **as soon as they're paid**. Online orders still wait until they're completed. **Print bill** opens the 80 mm receipt and the print dialog. With invoicing off, the sale is still saved, but no bill is issued.
+- Customers can cancel their own order from the tracking screen until the restaurant confirms it, if nothing has been paid (migration `20261222090000_customer_cancel`, then redeploy `oms-api`). The board announces it and the order shows "Cancelled by customer". Paid or confirmed orders: the customer sends a message and staff cancel.
 - Cancelling an invoiced order (counter or online) automatically issues a full credit note ("Order cancelled"). Return the money at the counter separately.
 - UPI is recorded as its own payment method (`upi`) so cash and UPI totals can be reconciled in Reports.
 
