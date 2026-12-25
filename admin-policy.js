@@ -34,6 +34,16 @@ export function findNewOrders(seen, orders, primed) {
   return fresh;
 }
 
+// The warning shown when the board has stopped updating although the internet looks fine (the server
+// refuses, or a request hangs), so staff never trust an old board. Short blips stay quiet.
+// checkedAt = when the board last loaded (ms); problem = the last refusal's message, if any.
+export function staleBoard({ offline, checkedAt, problem = null, now = Date.now() }) {
+  if (offline || !checkedAt) return null;
+  const age = now - checkedAt;
+  if (age < (problem ? 30000 : 90000)) return null;
+  return `Not updating for ${age < 120000 ? 'about a minute' : `${Math.floor(age / 60000)} minutes`}. New orders may be missing here.${problem ? ` (${problem})` : ''}`;
+}
+
 export function minutesSince(timestamp, now = Date.now()) {
   return Math.max(0, Math.floor((now - Date.parse(timestamp)) / 60000));
 }

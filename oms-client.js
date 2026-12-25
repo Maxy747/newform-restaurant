@@ -27,8 +27,10 @@ export function createOmsApi(supabase, isSupabaseConfigured) {
     if (result.error) {
       if (isOfflineError(result.error)) throw new OfflineError();
       let message = result.error.message;
+      const status = result.error.context?.status;
       try { const body = await result.error.context?.json(); message = body?.error || message; } catch { /* transport error */ }
-      throw new Error(message);
+      // status lets the admin tell an ended login (401) from other refusals.
+      throw Object.assign(new Error(message), { status });
     }
     if (result.data?.error) throw new Error(result.data.error);
     return result.data;

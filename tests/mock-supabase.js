@@ -362,6 +362,9 @@ function query(table) {
 const session = () => signedIn() ? { user: { id: 'u1', email: role() + '@newform.test' } } : null;
 // localStorage.mock_offline = '1' makes every request fail the way it does with no internet.
 const mockOffline = () => { try { return localStorage.getItem('mock_offline') === '1'; } catch { return false; } };
+// localStorage.mock_refuse = '401' (login ended elsewhere) or '429' (too busy) makes the server refuse every request.
+const mockRefuse = () => { try { return Number(localStorage.getItem('mock_refuse')) || 0; } catch { return 0; } };
+const refusal = status => ({ data: null, error: { name: 'FunctionsHttpError', message: 'Edge Function returned a non-2xx status code', context: { status, json: async () => ({ error: status === 401 ? 'Your session expired. Sign in again.' : 'Too many requests. Please wait a minute.' }) } } });
 const authListeners = new Set();
 export const isSupabaseConfigured = true;
 export const supabase = {
@@ -370,9 +373,10 @@ export const supabase = {
     onAuthStateChange: fn => { authListeners.add(fn); return { data: { subscription: { unsubscribe: () => authListeners.delete(fn) } } }; },
     signInWithPassword: async () => { localStorage.removeItem('mock_signed_out'); authListeners.forEach(fn => fn('SIGNED_IN', session())); return { data: { session: session() }, error: null }; },
     signOut: async () => { localStorage.setItem('mock_signed_out', '1'); authListeners.forEach(fn => fn('SIGNED_OUT', null)); return { error: null }; },
+    refreshSession: async () => { if (mockRefuse() !== 401) return { data: { session: session() }, error: null }; localStorage.removeItem('mock_refuse'); localStorage.setItem('mock_signed_out', '1'); authListeners.forEach(fn => fn('SIGNED_OUT', null)); return { data: { session: null }, error: { name: 'AuthApiError', message: 'Invalid Refresh Token' } }; },
     signUp: async () => ({ data: {}, error: null }), resend: async () => ({ error: null }),
   },
-  functions: { invoke: async (name, { body }) => { if (mockOffline()) return { data: null, error: { name: 'FunctionsFetchError', message: 'Failed to send a request to the Edge Function' } }; try { return { data: await oms(body), error: null }; } catch (error) { return { data: { error: error.message }, error: null }; } } },
+  functions: { invoke: async (name, { body }) => { if (mockOffline()) return { data: null, error: { name: 'FunctionsFetchError', message: 'Failed to send a request to the Edge Function' } }; if (mockRefuse()) return refusal(mockRefuse()); try { return { data: await oms(body), error: null }; } catch (error) { return { data: { error: error.message }, error: null }; } } },
   from: table => query(table),
   storage: { from: () => ({ upload: async () => ({ error: null }), remove: async () => ({ error: null }), getPublicUrl: path => ({ data: { publicUrl: 'assets/mandhi.png?mock=' + path } }) }) },
   channel: () => { const ch = { on: (type, filter, fn) => { listeners.add(fn); return ch; }, subscribe: cb => { cb?.('SUBSCRIBED'); return ch; } }; return ch; },
