@@ -2076,11 +2076,18 @@ footer {
 }
 /* A quick squash-and-stretch while it moves gives the "liquid" feel. */
 .glass-indicator.is-moving { scale: 1.1 .86; }
-.glass-nav [data-spy] { position: relative; z-index: 1; }
+.glass-nav :is([data-spy], button) { position: relative; z-index: 1; }
+.glass-nav button.nav-link { border: 0; background: none; cursor: pointer; line-height: inherit; }
+.glass-nav button.nav-item { font-family: inherit; line-height: inherit; }
+.glass-nav .nav-item span { white-space: nowrap; }
+@media (max-width: 359px) { .mobile-nav.glass-nav .nav-item { font-size: .6rem; } }
 
 /* Desktop: the section links become one floating glass pill. */
 .nav-links.glass-nav { position: relative; gap: 2px; padding: 5px; border-radius: 999px; }
 .nav-links.glass-nav .nav-link { padding: 9px 18px; border-radius: 999px; }
+/* Five tabs on a small laptop or tablet: tighter tabs, then just the logo, so they never cover the name. */
+@media (max-width: 1060px) { .nav-links.glass-nav .nav-link { padding: 9px 11px; letter-spacing: 1px; } }
+@media (min-width: 850px) and (max-width: 960px) { .header .brand-text { display: none; } }
 .nav-links.glass-nav .nav-link:hover { color: var(--text-title); }
 .nav-links.glass-nav .nav-link.active { color: var(--gold-primary); }
 

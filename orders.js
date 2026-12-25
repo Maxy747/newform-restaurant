@@ -7,7 +7,7 @@ import logoSrc from './assets/newform-logo-splash.webp';
 export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAll,onStaffChange=()=>{},supabase=defaultSupabase,isSupabaseConfigured=defaultConfigured}) {
  let role='customer',profile=null,channel=null,poll=null,detailId=null,detailVersion=0;
  let config={payments:false,testMode:true},placing=false,paying=false,addressEditing=false,staffLoginRedirect=false;
- let historyPage=0,realtimeTimer,liveMapEl=null;
+ let historyPage=0,myPage=0,myVersion=0,realtimeTimer,liveMapEl=null;
  // The order whose "Cancel this order?" question is open; kept here so the 10-second refresh doesn't close it.
  let askingCancel=null;
  const lastStatus=new Map();
@@ -146,6 +146,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
    clearTimeout(realtimeTimer);realtimeTimer=setTimeout(refreshVisible,200);
   }).subscribe();
   if(active('accountModal'))await renderAccount();
+  if(active('ordersModal'))openMyOrders();
  }
  async function refreshVisible() {
   if(document.hidden)return;
@@ -154,6 +155,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   }
   if(active('trackingModal')&&detailId)await refreshDetail().catch(()=>{});
   if(active('accountModal')&&getSession())await refreshHistory().catch(()=>{});
+  if(active('ordersModal'))await refreshMyOrders();
  }
  // Road distance (and so the fee) for a pin, from the server. Signed-in customers keep the pin with their address.
  // Marks the pin as too far and shows it on the card; returns an error the caller throws (no extra toast).
@@ -363,6 +365,47 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   bindTracking(target);$('historyPrev').disabled=historyPage===0;$('historyNext').disabled=(historyPage+1)*30>=count;
   $('historyPrev').closest('.acct-pager').hidden=count<=30;
  }
+ // My Orders (menu): every order this customer can open. The account's orders come from the server, a page
+ // at a time; orders placed on this device as a guest come from the saved receipts.
+ const deviceOrders=new Map();
+ function openMyOrders() {
+  showModal('ordersModal');myPage=0;
+  const content=$('ordersContent');
+  if(!isSupabaseConfigured){content.textContent='Ordering is not configured yet.';return;}
+  content.innerHTML=`<div class="acct">
+   <div id="myOrdersList" class="acct-orders" aria-live="polite"><p class="acct-empty">Loading your orders…</p></div>
+   <div class="acct-pager" hidden><button id="myOrdersPrev" type="button" class="acct-link">← Newer</button><button id="myOrdersNext" type="button" class="acct-link">Older →</button></div>
+   <div id="myDeviceOrders" class="acct-block" hidden><h4>Also on this device</h4><div class="acct-orders"></div></div>
+   ${getSession()?.user?'':'<p class="acct-switch">Ordered from another phone? <button id="myOrdersSignIn" type="button" class="acct-link">Sign in</button> to see the orders on your account.</p>'}
+  </div>`;
+  $('myOrdersPrev').onclick=()=>{myPage=Math.max(0,myPage-1);return refreshMyOrders();};
+  $('myOrdersNext').onclick=()=>{myPage++;return refreshMyOrders();};
+  if($('myOrdersSignIn'))$('myOrdersSignIn').onclick=()=>{showModal('accountModal');renderAccount().catch(error=>toast(error.message,'error'));};
+  return refreshMyOrders();
+ }
+ async function refreshMyOrders() {
+  const version=++myVersion,user=getSession()?.user,page=myPage;
+  // Finished orders don't change, so the 10-second refresh only asks again about the others.
+  const settled=o=>o&&['completed','cancelled'].includes(o.order_status);
+  const [account]=await Promise.all([
+   user?api('list',{page}).catch(()=>null):{orders:[],count:0},
+   ...receipts().filter(r=>!settled(deviceOrders.get(r.id))).map(r=>api('detail',{id:r.id,token:r.token}).then(({order})=>deviceOrders.set(r.id,order)).catch(()=>{})),
+  ]);
+  if(version!==myVersion||!active('ordersModal'))return;
+  const listed=new Set((account?.orders||[]).map(o=>o.id));
+  const device=receipts().map(r=>deviceOrders.get(r.id)||{id:r.id}).filter(o=>!listed.has(o.id)&&!(user&&o.user_id===user.id));
+  const main=user?account?.orders:device;
+  const fill=(target,html)=>{if(target.shownHTML===html)return;target.shownHTML=html;target.innerHTML=html;bindTracking(target);};
+  // A failed refresh keeps the list already on screen; only an empty sheet says it couldn't load.
+  if(main||!$('myOrdersList').querySelector('[data-track]'))fill($('myOrdersList'),!main?'<p class="acct-empty">We couldn’t load your orders. Check your connection; we’ll keep trying.</p>'
+   :main.map(orderCard).join('')||`<p class="acct-empty">${user?'No orders on this account yet.':'No orders on this device yet.'} When you place an order, you can follow it here.</p>`);
+  const extra=$('myDeviceOrders');
+  extra.hidden=!user||!device.length;
+  fill(extra.querySelector('.acct-orders'),extra.hidden?'':device.map(orderCard).join(''));
+  if(!account)return;
+  $('myOrdersPrev').disabled=page===0;$('myOrdersNext').disabled=(page+1)*30>=account.count;
+  $('myOrdersPrev').closest('.acct-pager').hidden=account.count<=30;
+ }
  const bindTracking=element=>element.querySelectorAll('[data-track]').forEach(b=>b.onclick=run(()=>openDetail(b.dataset.track)));
  const itemsHTML=order=>`<ul class="oms-items">${order.items.map(i=>`<li><span>${e(i.quantity)} × ${e(i.name)}${i.portion&&i.portion!=='single'?` <small>(${e(i.portion)})</small>`:''}</span><strong>${money(i.quantity*i.price)}</strong></li>`).join('')}</ul>`;
  function orderCard(o) {
@@ -524,5 +567,5 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
    });
   } finally{paying=false;}
  }
- return {init,sessionChanged,renderAccount,placeOrder,updateCheckout,closeTracking,openDetail,getRole:()=>role,getShop:shop};
+ return {init,sessionChanged,renderAccount,placeOrder,updateCheckout,closeTracking,openDetail,openMyOrders,getRole:()=>role,getShop:shop};
 }

@@ -472,6 +472,10 @@ function setupEventListeners() {
   if (closeAccountModalBtn) closeAccountModalBtn.addEventListener('click', closeAccountModal);
   setupSheetDrag(document.getElementById('accountModal'), closeAccountModal);
 
+  ['myOrdersBtn', 'myOrdersBtnMobile'].forEach(id => document.getElementById(id)?.addEventListener('click', () => ordering.openMyOrders()));
+  document.getElementById('closeOrdersModalBtn')?.addEventListener('click', closeAllModals);
+  setupSheetDrag(document.getElementById('ordersModal'), closeAllModals);
+
 
   // Category Scroll Tabs
 
@@ -1276,6 +1280,7 @@ function closeCart() {
 function closeAllModals() {
   closeCart();
   closeAccountModal();
+  document.getElementById('ordersModal').classList.remove('active');
   ordering.closeTracking();
 }
 
