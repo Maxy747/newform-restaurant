@@ -472,9 +472,9 @@ function setupEventListeners() {
   if (closeAccountModalBtn) closeAccountModalBtn.addEventListener('click', closeAccountModal);
   setupSheetDrag(document.getElementById('accountModal'), closeAccountModal);
 
-  ['myOrdersBtn', 'myOrdersBtnMobile'].forEach(id => document.getElementById(id)?.addEventListener('click', () => ordering.openMyOrders()));
-  document.getElementById('closeOrdersModalBtn')?.addEventListener('click', closeAllModals);
-  setupSheetDrag(document.getElementById('ordersModal'), closeAllModals);
+  ['ordersBtn', 'ordersBtnMobile'].forEach(id => document.getElementById(id)?.addEventListener('click', openOrdersModal));
+  document.getElementById('closeOrdersModalBtn')?.addEventListener('click', closeOrdersModal);
+  setupSheetDrag(document.getElementById('ordersModal'), closeOrdersModal);
 
 
   // Category Scroll Tabs
@@ -1280,7 +1280,7 @@ function closeCart() {
 function closeAllModals() {
   closeCart();
   closeAccountModal();
-  document.getElementById('ordersModal').classList.remove('active');
+  closeOrdersModal();
   ordering.closeTracking();
 }
 
@@ -1852,6 +1852,9 @@ function setupSheetDrag(sheet, onClose) {
   });
 }
 function closeAccountModal() { document.getElementById('overlay').classList.remove('active'); document.getElementById('accountModal').classList.remove('active'); }
+
+function openOrdersModal() { document.getElementById('overlay').classList.add('active'); document.getElementById('ordersModal').classList.add('active'); ordering.renderOrders().catch(error => showToast(error.message, 'error')); }
+function closeOrdersModal() { document.getElementById('overlay').classList.remove('active'); document.getElementById('ordersModal').classList.remove('active'); }
 
 function renderAccount() { return ordering.renderAccount().catch(error => showToast(error.message, 'error')); }
 function placeOrder() { return ordering.placeOrder(); }
