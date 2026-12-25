@@ -10,12 +10,10 @@ export function indiaDayRange(day) {
 export function hasDeliveryDetails(profile,kind='delivery') {
   return Boolean(profile?.full_name?.trim()&&profile?.phone?.trim()&&(kind!=='delivery'||profile?.default_address?.trim()));
 }
-export const COD_MINIMUM=799;
-// Cash option shown at checkout: COD for delivery (admin toggle + minimum before delivery charge), counter payment otherwise.
-export function cashOption(kind,codEnabled,foodTotal) {
+// Cash option shown at checkout: COD for delivery (when the admin allows it), counter payment otherwise.
+export function cashOption(kind,codEnabled) {
   if(kind!=='delivery')return {value:'cash',enabled:true,title:'Pay at counter',hint:kind==='dine_in'?'Cash or UPI at the table':'Cash or UPI on pickup'};
   if(!codEnabled)return {value:'cod',enabled:false,title:'COD',hint:'Currently unavailable'};
-  if(foodTotal<COD_MINIMUM)return {value:'cod',enabled:false,title:'COD',hint:`Available from ₹${COD_MINIMUM} onwards`};
   return {value:'cod',enabled:true,title:'COD',hint:'Pay on delivery'};
 }
 // order_events: 'order.created' marks placement, 'order.<status>' each later transition.

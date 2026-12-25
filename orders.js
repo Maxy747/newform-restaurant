@@ -5,7 +5,7 @@ import logoSrc from './assets/newform-logo-splash.webp';
 
 export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAll,onStaffChange=()=>{},supabase=defaultSupabase,isSupabaseConfigured=defaultConfigured}) {
  let role='customer',profile=null,channel=null,poll=null,detailId=null,detailVersion=0;
- let config={payments:false,testMode:true},placing=false,paying=false,addressEditing=false,methodChosen=false,staffLoginRedirect=false;
+ let config={payments:false,testMode:true},placing=false,paying=false,addressEditing=false,staffLoginRedirect=false;
  let historyPage=0,realtimeTimer;
  const lastStatus=new Map();
  let deliveryQuote=null,quoteVersion=0;
@@ -54,14 +54,14 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   $('saveDeliveryBtn').hidden=!getSession();
   $('deliverySummaryTitle').textContent=kind==='delivery'?'DELIVERING TO':'ORDERING FOR';
   $('deliverySummaryText').textContent=profile?[[profile.full_name,profile.phone].filter(Boolean).join(' · '),kind==='delivery'?profile.default_address?.replace(/\s*,?\s*\n\s*/g,', '):null].filter(Boolean).join('\n'):'';
-  const cash=$('codPayment'),option=cashOption(kind,config.codEnabled,totals().total);
+  const cash=$('codPayment'),option=cashOption(kind,config.codEnabled);
   cash.value=option.value;cash.disabled=!option.enabled;
   cash.closest('.checkout-method').classList.toggle('is-disabled',cash.disabled);
   $('cashMethodText').replaceChildren(option.title,Object.assign(document.createElement('small'),{textContent:option.hint}));
-  const whatsapp=document.querySelector('[name="paymentMethod"][value="whatsapp"]');
-  // Prefer in-app payment until the customer picks a method themselves.
-  if(!methodChosen&&!cash.disabled)cash.checked=true;
-  if((cash.checked&&cash.disabled)||$('razorpayPayment').checked||!document.querySelector('[name="paymentMethod"]:checked'))whatsapp.checked=true;
+  // Cash (COD or pay at counter) is the only method here. When COD is switched off
+  // nothing is selected, and the note says what the customer can do instead.
+  document.querySelectorAll('[name="paymentMethod"]').forEach(input=>{input.checked=input===cash&&!cash.disabled;});
+  $('noPayMethod').hidden=!cash.disabled;
   $('razorpayPayment').disabled=true;
   $('razorpayMethod').hidden=true;
   $('razorpayHint').textContent=config.payments?(config.testMode?'Test mode':'Pay securely'):'Setup pending';
@@ -165,7 +165,6 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
    await saveProfile(fields);addressEditing=false;updateCheckout();toast('Delivery details saved.');
   });
   $('closeTrackingBtn').onclick=closeTracking;
-  document.querySelectorAll('[name="paymentMethod"]').forEach(input=>input.addEventListener('change',()=>{methodChosen=true;}));
   poll=setInterval(refreshVisible,10000);
   document.addEventListener('visibilitychange',refreshVisible);
   window.addEventListener('online',refreshVisible);
@@ -293,13 +292,14 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   const when=o.created_at?new Date(o.created_at).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'Tap to track';
   return `<button type="button" class="acct-order" data-track="${e(o.id)}"><span class="acct-order-main"><strong>${e(orderNumber(o))}</strong><small>${e(when)}${o.order_type?' · '+e(label(o.order_type)):''}</small></span>${o.order_status?`<span class="oms-badge ${e(o.order_status)}">${e(label(o.order_status))}</span>`:''}${o.total!=null?`<strong class="acct-order-total">${money(o.total)}</strong>`:''}<i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>`;
  }
- const paymentName=method=>({cash:'Pay at counter',cod:'Cash on delivery',whatsapp:'WhatsApp',razorpay:'Online'})[method]||method;
+ const paymentName=method=>({cash:'Pay at counter',cod:'Cash on delivery',whatsapp:'Arranged with restaurant',razorpay:'Online'})[method]||method;
  async function placeOrder() {
   if(placing)return;if(!getCart().length)return toast('Your cart is empty.');
   if(!shop().open)return toast(shop().message);
   placing=true;const button=$('placeOrderBtn');button.disabled=true;button.textContent='SAVING ORDER…';
   try {
    const payload={customer:{name:$('custName').value.trim(),phone:$('custPhone').value.trim(),address:$('custAddress').value.trim(),table:$('tableNumber').value.trim(),order_type:$('orderType').value},items:getCart().map(i=>({id:i.id,portion:i.portion?.toLowerCase()||'single',quantity:i.quantity})),method:document.querySelector('[name="paymentMethod"]:checked')?.value};
+   if(!payload.method)throw new Error($('noPayMethod').textContent);
    if(!payload.customer.name||!payload.customer.phone)throw new Error('Enter your name and phone number.');
    if(payload.customer.order_type==='delivery'&&!payload.customer.address)throw new Error('Enter a delivery address.');
    if(payload.customer.order_type==='delivery'){
@@ -321,7 +321,6 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
    localStorage.removeItem(pendingKey);onPlaced();
    await openDetail(order.id);
    toast(`Order ${orderNumber(order)} placed.`);
-   // Customer chooses Send WhatsApp from confirmation; no automatic external message.
   } catch(error){toast(error.message);}finally{placing=false;button.disabled=false;button.innerHTML='<i class="fa-solid fa-bag-shopping"></i> PLACE ORDER';syncShop();}
  }
  function closeTracking(){detailId=null;detailVersion++;$('trackingModal').classList.remove('active');$('overlay').classList.remove('active');}
@@ -347,7 +346,6 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   const live=!['completed','cancelled'].includes(o.order_status);
   $('orderDetailState').innerHTML=`<section class="track-hero track-${e(o.order_status)}"><i class="fa-solid ${icon}" aria-hidden="true"></i><div><h3>${e(headline)}</h3><p>${e(subline)}</p></div></section>
    ${o.order_status==='cancelled'?'':`<ol class="track-steps">${steps.map((s,i)=>`<li class="${i<index?'done':i===index?'current':''}"><span>${e(label(s))}</span><small>${times.has(s)&&i<=index?e(clock(times.get(s))):''}</small></li>`).join('')}</ol>`}
-   ${o.payment_method==='whatsapp'&&live?'<div class="track-whatsapp"><p>Want to confirm on WhatsApp too? Your order is already saved.</p><a id="sendWhatsAppOrder" class="btn-minimal" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-whatsapp"></i> SEND ON WHATSAPP</a></div>':''}
    ${o.payment_method==='razorpay'&&!['paid','refunded'].includes(o.payment_status)&&live?'<button id="payOrderBtn" class="btn-minimal btn-primary-minimal">PAY / RETRY PAYMENT</button>':''}
    <section class="track-card"><div class="oms-card-heading"><h4>ORDER ${e(orderNumber(o))} <span class="track-ref">Ref ${e(orderRef(o))}</span></h4><small>${e(new Date(o.created_at).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}))}</small></div>
    ${itemsHTML(o)}
@@ -357,7 +355,6 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
    <section class="track-card"><h4>${e(label(o.order_type).toUpperCase())}</h4><p>${e(o.customer_name||'')}${o.phone?' · '+e(o.phone):''}${o.table_number?'<br>Table '+e(o.table_number):''}${o.delivery_address?'<br>'+e(o.delivery_address):''}</p></section>
    ${live?'<p class="track-live"><span></span> Updates automatically while this screen is open</p>':''}`;
   if($('payOrderBtn'))$('payOrderBtn').onclick=run(()=>pay(o));
-  if($('sendWhatsAppOrder'))$('sendWhatsAppOrder').href='https://wa.me/917593881112?text='+encodeURIComponent(`NEWFORM ORDER ${orderNumber(o)} (Ref ${orderRef(o)})\n${o.items.map(i=>`${i.quantity} × ${i.name} (${i.portion||'single'})`).join('\n')}\nTotal: ${money(o.total)}\n${o.customer_name}, ${o.phone}\n${o.delivery_address||label(o.order_type)}`);
   // Keep unsent messages and keyboard focus intact during realtime refreshes.
   const support=$('orderSupport');
   if(['kitchen','delivery'].includes(role)){support.replaceChildren();return;}
