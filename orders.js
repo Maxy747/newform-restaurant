@@ -80,19 +80,21 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   cash.closest('.checkout-method').classList.toggle('is-disabled',cash.disabled);
   $('cashMethodText').replaceChildren(option.title,Object.assign(document.createElement('small'),{textContent:option.hint}));
   const whatsapp=document.querySelector('[name="paymentMethod"][value="whatsapp"]');
+  // UPI through Razorpay replaces WhatsApp once online payments are set up (Razorpay keys on the
+  // server). Until then WhatsApp stays, so customers always have a way to order.
+  const online=config.payments===true,razorpay=$('razorpayPayment');
+  const fallback=online?razorpay:whatsapp;
   // Prefer in-app payment until the customer picks a method themselves.
-  if(!methodChosen&&!cash.disabled)cash.checked=true;
-  if((cash.checked&&cash.disabled)||$('razorpayPayment').checked||!document.querySelector('[name="paymentMethod"]:checked'))whatsapp.checked=true;
-  $('razorpayPayment').disabled=true;
-  $('razorpayMethod').hidden=true;
-  $('razorpayHint').textContent=config.payments?(config.testMode?'Test mode':'Pay securely'):'Setup pending';
+  if(!methodChosen)(online?razorpay:cash.disabled?whatsapp:cash).checked=true;
+  if((cash.checked&&cash.disabled)||(whatsapp.checked&&online)||(razorpay.checked&&!online)||!document.querySelector('[name="paymentMethod"]:checked'))fallback.checked=true;
+  razorpay.disabled=!online;
+  $('razorpayMethod').hidden=!online;
+  $('razorpayHint').textContent=online?(config.testMode?'Test mode':'GPay, PhonePe, Paytm'):'Setup pending';
   // Pay before confirming (admin setting): only UPI and online payment; optionally an advance.
   const prepay=config.prepayRequired===true;
-  whatsapp.closest('.checkout-method').hidden=prepay;
+  whatsapp.closest('.checkout-method').hidden=prepay||online;
   cash.closest('.checkout-method').hidden=prepay;
   $('upiMethod').hidden=!prepay||!config.upiId;
-  $('razorpayMethod').hidden=!prepay||!config.payments;
-  $('razorpayPayment').disabled=!prepay||!config.payments;
   $('razorpayMethod').classList.toggle('is-disabled',$('razorpayPayment').disabled);
   $('prepayNote').hidden=!prepay;
   if(prepay&&!['upi','razorpay'].includes(document.querySelector('[name="paymentMethod"]:checked')?.value))(config.upiId?$('upiPayment'):$('razorpayPayment')).checked=true;
@@ -377,7 +379,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   const link=`upi://pay?pa=${encodeURIComponent(config.upiId)}&pn=${encodeURIComponent(config.upiName||'NEWFORM')}&am=${amount}&cu=INR&tn=${encodeURIComponent(note)}`;
   return `<div class="track-upi"><p><strong>Pay ${e(money(o.advance_due))} by UPI</strong> to <b>${e(config.upiId)}</b>${config.upiName?` (${e(config.upiName)})`:''} with the note “${e(note)}”. The kitchen starts as soon as the restaurant sees it arrive.</p><a class="btn-minimal btn-primary-minimal" href="${e(link)}"><i class="fa-solid fa-qrcode"></i> Open UPI app</a></div>`;
  };
- const paymentName=method=>({cash:'Pay at counter',cod:'Cash on delivery',whatsapp:'WhatsApp',razorpay:'Online',upi:'UPI'})[method]||method;
+ const paymentName=method=>({cash:'Pay at counter',cod:'Cash on delivery',whatsapp:'WhatsApp',razorpay:'UPI / Online',upi:'UPI'})[method]||method;
  async function placeOrder() {
   if(placing)return;if(!getCart().length)return toast('Your cart is empty.');
   if(!shop().open)return toast(shop().message);
@@ -407,7 +409,9 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
    localStorage.removeItem(pendingKey);onPlaced();
    await openDetail(order.id);
    toast(`Order ${orderNumber(order)} placed.`);
-   // Customer chooses Send WhatsApp from confirmation; no automatic external message.
+   // UPI / online: open the payment sheet straight away. If it is closed, the order stays saved
+   // and the PAY / RETRY PAYMENT button on the tracking screen opens it again.
+   if(order.payment_method==='razorpay'||(order.advance_method==='razorpay'&&order.order_status==='awaiting_payment'))await pay(order);
   } catch(error){
    if(error.outOfRange){toast('We can’t deliver to that pin.','error');$('deliveryOutOfRange').scrollIntoView({block:'center',behavior:'smooth'});}
    else if(!error.shown)toast(error.message,'error');
@@ -496,7 +500,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
    if(settings.paid){toast('Payment already received.');await refreshDetail();return;}
    await loadRazorpay();
    await new Promise(resolve=>{
-    const checkout=new window.Razorpay({...settings,name:'NEWFORM Restaurant',description:'Order '+orderNumber(order),prefill:{name:order.customer_name,contact:order.phone,email:getSession()?.user.email},modal:{ondismiss:()=>{toast('Checkout closed. Your order is saved; you can retry payment.');resolve();}},handler:async response=>{
+    const checkout=new window.Razorpay({...settings,name:'NEWFORM Restaurant',description:'Order '+orderNumber(order),prefill:{name:order.customer_name,contact:order.phone,email:getSession()?.user.email,method:'upi'},modal:{ondismiss:()=>{toast('Checkout closed. Your order is saved; you can retry payment.');resolve();}},handler:async response=>{
      try{const verified=await api('verify',{id:order.id,token:tokenFor(order.id),...response});toast(verified.paid?'Payment verified and received.':'Payment is awaiting confirmation. We will update this order automatically.');await refreshDetail();}catch(error){toast(error.message);}finally{resolve();}
     }});
     checkout.on('payment.failed',()=>toast('Payment failed. You can retry; this order has not been marked paid.'));
