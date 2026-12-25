@@ -963,5 +963,22 @@ test('PostgreSQL migration and order/payment/RLS lifecycle',async t=>{
   await change(delivery,null,true);await change(delivery,'completed');
   assert.equal(await spot(),undefined,'forgotten once delivered');
  });
+ await t.test('COD works for any amount while the admin switch is on, and not at all while it is off',async()=>{
+  const place=async()=>{
+   const quote=(await q('insert into public.delivery_quotes(user_id,latitude,longitude,distance_m,fee) values($1,11,76,2000,40) returning id',[user]))[0].id;
+   return q('select public.oms_create_order($1,$2,$3,$4,$5,$6) id',[user,crypto.randomUUID(),'c7'.repeat(32),JSON.stringify({name:'Test Customer',phone:'9999999999',address:'Test Road',order_type:'delivery',quote_id:quote}),JSON.stringify([{id:'cod-small',quantity:1}]),'cod']);
+  };
+  await q(`insert into public.menu_items(id,name,category,diet,"portionType",price) values('cod-small','Small','veg','veg','single',60)`);
+  await assert.rejects(place(),/799/);
+  const migration=await readFile(new URL('../supabase/migrations/20261225050000_cod_any_amount.sql',import.meta.url),'utf8');
+  await db.exec(migration);await db.exec(migration); // safe to re-run
+  await db.exec('set role service_role');
+  const id=(await place())[0].id;
+  assert.deepEqual((await q('select payment_method,total from public.orders where id=$1',[id])).map(o=>[o.payment_method,Number(o.total)]),[['cod',103]]);
+  await db.exec('reset role');
+  await q('update public.checkout_settings set cod_enabled=false');
+  await assert.rejects(place(),/currently unavailable/);
+  await q('update public.checkout_settings set cod_enabled=true');
+ });
  } finally {await db.close();}
 });

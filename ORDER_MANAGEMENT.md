@@ -5,7 +5,7 @@ The customer site and existing visual menu editor stay static on GitHub Pages. S
 ## Features
 
 - Guest or signed-in checkout for delivery, takeaway and dine-in; table/address validation.
-- Server-priced portions and quantities, immutable purchase snapshots, 5% GST rounded as before, COD minimum ₹1,000.
+- Server-priced portions and quantities, immutable purchase snapshots, 5% GST rounded as before, COD for any amount while the admin switch is on.
 - Retry-safe order creation; guest tracking keys stay on the customer's device. Logged-in customers also have server-backed order history.
 - Saved contact/address summary with Change address. Profile updates cannot change roles.
 - Restaurant dashboard, kitchen board, delivery view, date/status/payment/type filters, pagination, date-range analytics and top items.

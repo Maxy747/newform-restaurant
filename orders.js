@@ -1,5 +1,5 @@
 import {supabase as defaultSupabase,isSupabaseConfigured as defaultConfigured} from './supabaseClient.js';
-import {escapeHTML as e,money,statusLabel as label,hasDeliveryDetails,cashOption,stepTimes,trackingCopy,orderNumber,orderRef,shopStatus,deliveryEta,COD_MINIMUM} from './oms-policy.js';
+import {escapeHTML as e,money,statusLabel as label,hasDeliveryDetails,cashOption,stepTimes,trackingCopy,orderNumber,orderRef,shopStatus,deliveryEta} from './oms-policy.js';
 import {straightMetres} from './supabase/functions/_shared/delivery.js';
 import {createOmsApi} from './oms-client.js';
 import logoSrc from './assets/newform-logo-splash.webp';
@@ -77,12 +77,11 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   $('saveDeliveryBtn').hidden=!getSession();
   $('deliverySummaryTitle').textContent=kind==='delivery'?'DELIVERING TO':'ORDERING FOR';
   $('deliverySummaryText').textContent=profile?[[profile.full_name,profile.phone].filter(Boolean).join(' · '),kind==='delivery'?profile.default_address?.replace(/\s*,?\s*\n\s*/g,', '):null].filter(Boolean).join('\n'):'';
-  const cash=$('codPayment'),option=cashOption(kind,config.codEnabled,totals().total);
+  const cash=$('codPayment'),option=cashOption(kind,config.codEnabled);
   cash.value=option.value;cash.disabled=!option.enabled;
   cash.closest('.checkout-method').classList.toggle('is-disabled',cash.disabled);
   $('cashMethodText').replaceChildren(option.title,Object.assign(document.createElement('small'),{textContent:option.hint}));
-  $('noPayMethod').textContent=config.codEnabled?`Delivery orders need to be ₹${COD_MINIMUM} or more. Add a little more, or switch to takeaway and pay at the counter.`:'Cash on delivery is unavailable right now. You can switch to takeaway and pay at the counter.';
-  // Cash (COD or pay at counter) is the only method here unless the admin asks for prepayment. When COD can't be used
+  // Cash (COD or pay at counter) is the only method here unless the admin asks for prepayment. When COD is switched off
   // nothing is selected, and the note says what the customer can do instead.
   const prepay=config.prepayRequired===true;
   if(!prepay)document.querySelectorAll('[name="paymentMethod"]').forEach(input=>{input.checked=input===cash&&!cash.disabled;});
