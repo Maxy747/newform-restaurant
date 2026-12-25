@@ -450,8 +450,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
    ${invoice?`<a class="btn-minimal track-invoice" href="invoice.html?order=${e(encodeURIComponent(o.id))}" target="_blank" rel="noopener"><i class="fa-solid fa-file-invoice"></i> VIEW INVOICE ${e(invoice.invoice_no)}</a>`:''}</section>
    <section class="track-card"><h4>${e(label(o.order_type).toUpperCase())}</h4><p>${e(o.customer_name||'')}${o.phone?' · '+e(o.phone):''}${o.table_number?'<br>Table '+e(o.table_number):''}${o.delivery_address?'<br>'+e(o.delivery_address):''}</p></section>
    ${cancelBox(o,cancel)}
-   ${live?'<p class="track-live"><span></span> Updates automatically while this screen is open</p>':''}
-   <p class="track-help">Questions? Call <a href="tel:7593881112">7593 881 112</a></p>`;
+   ${live?'<p class="track-live"><span></span> Updates automatically while this screen is open</p>':''}`;
   placeLiveMap(o,driverLocation);
   bindCancel(o,cancel);
   if($('payOrderBtn'))$('payOrderBtn').onclick=run(()=>pay(o));

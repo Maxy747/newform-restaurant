@@ -1720,7 +1720,6 @@ body:has(.cart-drawer.active) .mobile-cart-cta { display: none; }
 .track-live { display: flex; align-items: center; gap: 8px; font-size: .78rem; color: var(--text-muted); }
 .track-live span { width: 8px; height: 8px; border-radius: 50%; background: #34c08a; animation: track-pulse 1.6s ease-in-out infinite; }
 .track-help { font-size: .82rem; color: var(--text-muted); }
-.track-help a { color: var(--gold-primary); font-weight: 700; }
 .track-cancel { margin: 12px 0; text-align: center; }
 .track-cancel .acct-link { min-height: 44px; }
 .track-cancel [hidden] { display: none; }
