@@ -174,6 +174,7 @@
         <a href="#menuSection" class="nav-link" data-spy="menu">MENU</a>
         <a href="#placeBand" class="nav-link" data-spy="about">ABOUT</a>
         <a href="#contactSection" class="nav-link" data-spy="contact">CONTACT</a>
+        <button id="ordersBtn" type="button" class="nav-link nav-orders" aria-haspopup="dialog">ORDERS</button>
       </nav>
 
       <div class="nav-actions">
@@ -532,6 +533,12 @@
     <div class="modal-body" id="accountContent"></div>
   </div>
 
+  <div class="modal account-sheet" id="ordersModal" role="dialog" aria-modal="true" aria-label="Your orders">
+    <span class="sheet-handle" aria-hidden="true"></span>
+    <div class="modal-header"><h3><i class="fa-solid fa-receipt"></i> YOUR ORDERS</h3><button class="cart-icon-btn" id="closeOrdersModalBtn" aria-label="Close your orders"><i class="fa-solid fa-xmark"></i></button></div>
+    <div class="modal-body" id="ordersContent"></div>
+  </div>
+
   <div class="modal" id="trackingModal" role="dialog" aria-modal="true" aria-label="Order tracking">
     <div class="modal-header"><h3>YOUR ORDER</h3><button class="cart-icon-btn" id="closeTrackingBtn" aria-label="Close order tracking"><i class="fa-solid fa-xmark"></i></button></div>
     <div class="modal-body" id="trackingContent"></div>
@@ -554,6 +561,9 @@
     <a href="#contactSection" class="nav-item" data-spy="contact" aria-label="Contact restaurant">
       <i class="fa-solid fa-phone"></i><span>Contact</span>
     </a>
+    <button id="ordersBtnMobile" type="button" class="nav-item nav-orders" aria-haspopup="dialog">
+      <i class="fa-solid fa-receipt"></i><span>Orders</span>
+    </button>
     <button id="accountBtnMobile" type="button" class="nav-item" aria-label="Open user account">
       <i class="fa-solid fa-user"></i><span>Account</span>
     </button>

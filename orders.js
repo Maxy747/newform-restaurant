@@ -146,6 +146,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
    clearTimeout(realtimeTimer);realtimeTimer=setTimeout(refreshVisible,200);
   }).subscribe();
   if(active('accountModal'))await renderAccount();
+  if(active('ordersModal'))await renderOrders().catch(()=>{});
  }
  async function refreshVisible() {
   if(document.hidden)return;
@@ -153,7 +154,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
    try {const next=await api('config');config={...config,codEnabled:next.codEnabled,deliveryEnabled:next.deliveryEnabled,orderingMode:next.orderingMode};updateCheckout();syncShop();}catch { /* Server rechecks COD at checkout. */ }
   }
   if(active('trackingModal')&&detailId)await refreshDetail().catch(()=>{});
-  if(active('accountModal')&&getSession())await refreshHistory().catch(()=>{});
+  if(active('ordersModal')&&getSession())await refreshHistory().catch(()=>{});
  }
  // Road distance (and so the fee) for a pin, from the server. Signed-in customers keep the pin with their address.
  // Marks the pin as too far and shows it on the card; returns an error the caller throws (no extra toast).
@@ -250,23 +251,15 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
      <p class="acct-switch">New here? <button id="accountSignUp" type="button" class="acct-link">Create an account</button></p>
      <p id="authStatus" class="acct-status" role="status"></p>
     </form>
-    <section class="acct-block"><h4>Track an order</h4><div id="guestHistory" class="acct-orders"></div></section>
    </div>`;
    $('accountSignInForm').onsubmit=event=>{event.preventDefault();run(()=>authenticate(false))({currentTarget:$('accountSignIn')});};
-   $('accountSignUp').onclick=renderRegistration;
-   renderGuestHistory();return;
+   $('accountSignUp').onclick=renderRegistration;return;
   }
   const displayName=profile?.full_name||user.email.split('@')[0];
   content.innerHTML=`<div class="acct">
    <div class="acct-profile"><span class="acct-avatar" aria-hidden="true">${e(displayName.trim().charAt(0).toUpperCase())}</span><div class="acct-who"><strong>${e(displayName)}</strong><small>${e(user.email)}${profile?.phone?' · '+e(profile.phone):''}</small></div><button id="accountSignOut" type="button" class="acct-icon-btn" title="Sign out" aria-label="Sign out"><i class="fa-solid fa-right-from-bracket"></i></button></div>
    ${staff()?'<a href="admin.html" class="btn-minimal btn-primary-minimal acct-wide"><i class="fa-solid fa-gauge"></i> OPEN RESTAURANT ADMIN</a>':''}
-   <div class="acct-tabs" role="tablist" aria-label="Account"><span class="acct-tab-bubble" aria-hidden="true"></span><button type="button" role="tab" class="acct-tab" data-tab="orders" aria-selected="true">Orders</button><button type="button" role="tab" class="acct-tab" data-tab="details" aria-selected="false">Details</button></div>
-   <section class="acct-panel" data-panel="orders">
-    <div id="accountHistory" class="acct-orders" aria-live="polite"><p class="acct-empty">Loading your orders…</p></div>
-    <div class="acct-pager"><button id="historyPrev" type="button" class="acct-link">← Newer</button><button id="historyNext" type="button" class="acct-link">Older →</button></div>
-    <div class="acct-block acct-guest" hidden><h4>Also on this device</h4><div id="guestHistory" class="acct-orders"></div></div>
-   </section>
-   <section class="acct-panel" data-panel="details" hidden>
+   <section class="acct-panel">
     <div class="acct-form">
      <label>Name<input id="profileName" class="form-control" autocomplete="name" maxlength="100" value="${e(profile?.full_name)}"></label>
      <label>Phone<input id="profilePhone" type="tel" class="form-control" autocomplete="tel" maxlength="20" value="${e(profile?.phone)}"></label>
@@ -275,18 +268,21 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
     </div>
    </section>
   </div>`;
-  // Tabs: a glass bubble slides between Orders and Details.
-  const tabs=[...content.querySelectorAll('.acct-tab')],bubble=content.querySelector('.acct-tab-bubble');
-  const showTab=name=>{
-   tabs.forEach(tab=>tab.setAttribute('aria-selected',String(tab.dataset.tab===name)));
-   content.querySelectorAll('.acct-panel').forEach(panel=>{panel.hidden=panel.dataset.panel!==name;});
-   const current=tabs.find(tab=>tab.dataset.tab===name);
-   if(current&&bubble){bubble.style.width=current.offsetWidth+'px';bubble.style.transform=`translateX(${current.offsetLeft-4}px)`;}
-  };
-  tabs.forEach(tab=>tab.onclick=()=>showTab(tab.dataset.tab));
-  requestAnimationFrame(()=>showTab('orders'));
   $('saveProfile').onclick=run(async()=>{await saveProfile({full_name:$('profileName').value.trim(),phone:$('profilePhone').value.trim(),default_address:$('profileAddress').value.trim()});fillCheckout();toast('Details saved.');});
   $('accountSignOut').onclick=run(async()=>{await supabase.auth.signOut({scope:'local'});closeAll();});
+ }
+ // The Orders sheet (menu): the account's orders when signed in, otherwise the ones placed on this device.
+ async function renderOrders() {
+  const content=$('ordersContent');
+  if(!isSupabaseConfigured){content.textContent='Ordering is not configured yet.';return;}
+  if(!getSession()?.user){content.innerHTML='<div id="guestHistory" class="acct-orders"></div>';renderGuestHistory();return;}
+  content.innerHTML=`<div class="acct">
+   <section class="acct-panel">
+    <div id="accountHistory" class="acct-orders" aria-live="polite"><p class="acct-empty">Loading your orders…</p></div>
+    <div class="acct-pager"><button id="historyPrev" type="button" class="acct-link">← Newer</button><button id="historyNext" type="button" class="acct-link">Older →</button></div>
+    <div class="acct-block acct-guest" hidden><h4>Also on this device</h4><div id="guestHistory" class="acct-orders"></div></div>
+   </section>
+  </div>`;
   $('historyPrev').onclick=run(async()=>{historyPage=Math.max(0,historyPage-1);await refreshHistory();});
   $('historyNext').onclick=run(async()=>{historyPage++;await refreshHistory();});
   renderGuestHistory();await refreshHistory();
@@ -524,5 +520,5 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
    });
   } finally{paying=false;}
  }
- return {init,sessionChanged,renderAccount,placeOrder,updateCheckout,closeTracking,openDetail,getRole:()=>role,getShop:shop};
+ return {init,sessionChanged,renderAccount,renderOrders,placeOrder,updateCheckout,closeTracking,openDetail,getRole:()=>role,getShop:shop};
 }
