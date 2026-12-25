@@ -423,9 +423,9 @@
         <button type="button" id="saveDeliveryBtn" class="btn-minimal" hidden>SAVE DETAILS</button>
         </div>
         <div id="tableNumberField" hidden><label for="tableNumber">TABLE NUMBER</label><input id="tableNumber" class="form-control" maxlength="20" placeholder="e.g. 4"></div>
-        <p id="noPayMethod" class="delivery-off-note" role="status" hidden></p>
+        <p id="noPayMethod" class="delivery-off-note" role="status" hidden>Cash on delivery is unavailable right now. You can switch to takeaway and pay at the counter.</p>
         <div class="checkout-methods" aria-label="Payment method">
-          <label class="checkout-method is-disabled"><input type="radio" name="paymentMethod" value="cod" id="codPayment" disabled><i class="fa-solid fa-money-bill-wave"></i><span id="cashMethodText">COD<small>Available from ₹799 onwards</small></span></label>
+          <label class="checkout-method is-disabled"><input type="radio" name="paymentMethod" value="cod" id="codPayment" disabled><i class="fa-solid fa-money-bill-wave"></i><span id="cashMethodText">COD<small>Pay on delivery</small></span></label>
           <label class="checkout-method is-disabled" id="razorpayMethod" hidden><input type="radio" name="paymentMethod" value="razorpay" id="razorpayPayment" disabled><i class="fa-solid fa-credit-card"></i><span>Razorpay<small id="razorpayHint">Setup pending</small></span></label>
         </div>
         <p class="checkout-note">Login is optional. After placing the order you can track it live here.</p>

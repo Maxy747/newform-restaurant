@@ -43,13 +43,11 @@ test('dish editor validates input and produces a clean menu row',()=>{
  assert.equal(menuPrices({portionType:'single',price:5}),null);
 });
 
-test('checkout cash option: COD needs the toggle and ₹799, counter payment is always open',()=>{
- assert.deepEqual(cashOption('delivery',true,799),{value:'cod',enabled:true,title:'COD',hint:'Pay on delivery'});
- assert.equal(cashOption('delivery',true,798).enabled,false);
- assert.match(cashOption('delivery',true,500).hint,/799/);
- assert.equal(cashOption('delivery',false,5000).enabled,false);
- assert.deepEqual(cashOption('takeaway',false,50),{value:'cash',enabled:true,title:'Pay at counter',hint:'Cash or UPI on pickup'});
- assert.equal(cashOption('dine_in',true,10).value,'cash');
+test('checkout cash option: COD needs only the toggle, counter payment is always open',()=>{
+ assert.deepEqual(cashOption('delivery',true),{value:'cod',enabled:true,title:'COD',hint:'Pay on delivery'});
+ assert.equal(cashOption('delivery',false).enabled,false);
+ assert.deepEqual(cashOption('takeaway',false),{value:'cash',enabled:true,title:'Pay at counter',hint:'Cash or UPI on pickup'});
+ assert.equal(cashOption('dine_in',true).value,'cash');
 });
 
 test('tracker shows step times and order-type specific copy',()=>{
