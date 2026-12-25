@@ -1719,8 +1719,6 @@ body:has(.cart-drawer.active) .mobile-cart-cta { display: none; }
 .track-whatsapp p { margin: 0; flex: 1 1 200px; font-size: .85rem; color: var(--text-muted); }
 .track-live { display: flex; align-items: center; gap: 8px; font-size: .78rem; color: var(--text-muted); }
 .track-live span { width: 8px; height: 8px; border-radius: 50%; background: #34c08a; animation: track-pulse 1.6s ease-in-out infinite; }
-.track-help { font-size: .82rem; color: var(--text-muted); }
-.track-help a { color: var(--gold-primary); font-weight: 700; }
 .delivery-off-note { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; border: 1px solid #f59e0b55; background: #f59e0b14; color: var(--text-main); font-size: .85rem; font-weight: 600; }
 .delivery-off-note[hidden] { display: none; }
 .admin-link-btn[hidden] { display: none; }
