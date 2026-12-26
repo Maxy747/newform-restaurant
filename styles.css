@@ -2345,28 +2345,23 @@ html.reveal-ready .reveal {
 }
 html.reveal-ready .reveal.is-in { opacity: 1; translate: none; }
 
-/* ---------- Our place: full-width photo band with parallax ---------- */
+/* ---------- Our place: full-width band with one fixed photo ---------- */
 .place-band {
   position: relative; isolation: isolate;
   display: grid; align-items: end;
-  min-height: clamp(440px, 80vh, 760px);
+  /* At least 32vw tall, so the whole sign fits on very wide screens. */
+  min-height: max(clamp(440px, 80vh, 760px), 32vw);
   overflow: hidden;
+  background: #0a0806;
   color: #fff;
 }
 .place-media { position: absolute; inset: 0; z-index: -2; }
-/* The slideshow layer drifts +/-9% (parallax); slides are scaled 1.18+ so no edge ever shows.
-   Slides cross-fade, and the showing one zooms in slowly. */
-.place-media { will-change: transform; }
-/* Resting at the zoom's end scale, so a slide fading out doesn't jump back to its start size. */
-.place-slide { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.26); transition: opacity 1.4s ease; }
-.place-slide.is-active { opacity: 1; animation: place-zoom 7s ease-out forwards; }
-@keyframes place-zoom { from { transform: scale(1.18); } to { transform: scale(1.26); } }
-@media (prefers-reduced-motion: reduce) { .place-slide.is-active { animation: none; } }
+.place-photo { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; }
 .place-shade {
   position: absolute; inset: 0; z-index: -1;
   background:
-    linear-gradient(180deg, rgba(10, 8, 6, .05) 0%, rgba(10, 8, 6, .15) 45%, rgba(10, 8, 6, .82) 100%),
-    linear-gradient(90deg, rgba(10, 8, 6, .55) 0%, rgba(10, 8, 6, 0) 60%);
+    linear-gradient(180deg, rgba(10, 8, 6, 0) 0%, rgba(10, 8, 6, 0) 50%, rgba(10, 8, 6, .7) 100%),
+    linear-gradient(90deg, rgba(10, 8, 6, .55) 0%, rgba(10, 8, 6, 0) 40%);
 }
 .place-copy { width: 100%; max-width: calc(var(--content-max) + 2 * var(--gutter)); margin: 0 auto; padding: 64px var(--gutter); }
 .place-copy .section-kicker { color: #ffcf8a; }
@@ -2434,8 +2429,17 @@ html.reveal-ready .gallery-item.is-in img { scale: 1; }
   .gallery-item { border-radius: 14px; }
   .gallery-caption { padding: 28px 12px 10px; font-size: .78rem; }
 }
+/* Too narrow for the text to sit beside the sign: sign on top, text below it. The sign ends 55%
+   of the way down the photo. */
+@media (max-width: 1200px) {
+  .place-band { --photo-h: min(124vw, 620px); min-height: 0; }
+  .place-media { bottom: auto; height: var(--photo-h); }
+  .place-shade {
+    background: linear-gradient(180deg, rgba(10, 8, 6, 0) 0, rgba(10, 8, 6, 0) calc(var(--photo-h) * .5), rgba(10, 8, 6, .78) calc(var(--photo-h) * .75), #0a0806 var(--photo-h));
+  }
+  .place-band .place-copy { padding-top: calc(var(--photo-h) * .6); }
+}
 @media (max-width: 768px) {
-  .place-band { min-height: 72svh; }
   .place-copy { padding: 48px var(--gutter) 56px; }
   .place-copy p { font-size: .95rem; }
 }
