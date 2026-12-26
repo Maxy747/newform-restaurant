@@ -2366,6 +2366,19 @@ html.reveal-ready .reveal.is-in { opacity: 1; translate: none; }
 .place-copy { width: 100%; max-width: calc(var(--content-max) + 2 * var(--gutter)); margin: 0 auto; padding: 64px var(--gutter); }
 .place-copy .section-kicker { color: #ffcf8a; }
 .place-copy h2 { max-width: 14ch; margin: 0 0 14px; font-family: var(--font-heading); font-size: clamp(2.1rem, 5vw, 3.8rem); font-weight: 700; line-height: 1.05; color: #fff; text-shadow: 0 4px 24px rgba(0, 0, 0, .3); }
+/* Orange glass lettering: see-through orange with a bright band across the top of each line, a thin
+   lit edge and a soft glow. Browsers that can't clip a background to text get plain orange. */
+.place-glass { color: #ff9a3d; }
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .place-copy h2 { text-shadow: none; }
+  .place-glass {
+    color: transparent;
+    background: linear-gradient(180deg, #fff3e0 24%, rgba(255, 190, 105, .96) 51%, rgba(255, 112, 0, .86) 53%, rgba(255, 128, 10, .92) 70%, #ffb648 84%);
+    -webkit-background-clip: text; background-clip: text;
+    -webkit-box-decoration-break: clone; box-decoration-break: clone;
+    filter: drop-shadow(0 0 .6px rgba(255, 236, 205, .9)) drop-shadow(0 0 14px rgba(255, 112, 0, .5));
+  }
+}
 .place-copy p { max-width: 46ch; margin: 0 0 24px; font-size: 1.02rem; line-height: 1.7; color: rgba(255, 255, 255, .88); }
 .place-link {
   display: inline-flex; align-items: center; gap: 10px; min-height: 46px; padding: 10px 22px;
