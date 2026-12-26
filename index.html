@@ -50,6 +50,12 @@
         document.documentElement.dataset.currentPage = { '#menuSection': 'menu', '#placeBand': 'about', '#gallerySection': 'about', '#aboutSection': 'about', '#contactSection': 'contact' }[location.hash] || 'home';
       }
     } catch (error) { /* storage blocked: single page until the server answers */ }
+    // A shared link to one of the About story pages: show it before first paint (about-stories.js).
+    var story = { '#storyTable': 'table', '#storyArabia': 'arabia', '#storyKerala': 'kerala' }[location.hash];
+    if (story) {
+      document.documentElement.dataset.story = story;
+      if (document.documentElement.dataset.currentPage) document.documentElement.dataset.currentPage = 'about';
+    }
   </script>
   <script type="application/ld+json">
   {
@@ -345,6 +351,28 @@
     </div>
   </section>
 
+  <!-- Our story: three pages inside About, opened from these cards (about-stories.js) -->
+  <section id="storiesSection" class="site-section stories-section" aria-labelledby="storiesTitle" data-page="about">
+    <div class="section-wrap">
+      <span class="section-kicker reveal">OUR STORY</span>
+      <h2 id="storiesTitle" class="section-title reveal" style="--i:1">Two kitchens, one table</h2>
+      <div class="story-cards">
+        <a href="#storyTable" class="story-card reveal" style="--i:0">
+          <img src="/about/story-table-960.webp" alt="" width="960" height="800" loading="lazy" decoding="async">
+          <span class="story-card-copy"><strong>A table in the hills</strong><span>The welcome, and the place</span></span>
+        </a>
+        <a href="#storyArabia" class="story-card reveal" style="--i:1">
+          <img src="/about/story-arabia-960.webp" alt="" width="960" height="800" loading="lazy" decoding="async">
+          <span class="story-card-copy"><strong>Rice, smoke and a long road from Arabia</strong><span>Mandhi, Alfaham and how they came to Kerala</span></span>
+        </a>
+        <a href="#storyKerala" class="story-card reveal" style="--i:2">
+          <img src="/about/story-kerala-960.webp" alt="" width="960" height="800" loading="lazy" decoding="async">
+          <span class="story-card-copy"><strong>Kerala, right where it belongs</strong><span>Beef fry, porotta and the hills around us</span></span>
+        </a>
+      </div>
+    </div>
+  </section>
+
   <!-- Gallery -->
   <section id="gallerySection" class="site-section gallery-section" aria-labelledby="galleryTitle" data-page="about">
     <div class="section-wrap">
@@ -378,6 +406,76 @@
       </div>
     </div>
   </section>
+
+  <!-- The story pages: hidden until opened, whatever the website layout -->
+  <article id="storyTable" class="story-page story-table" aria-labelledby="storyTableTitle">
+    <div class="story-hero">
+        <picture>
+          <source media="(max-width: 900px)" srcset="/about/story-table-960.webp" width="960" height="800">
+          <img src="/about/story-table-full.webp" alt="Grilled chicken on spiced rice with lemon, raita and mint lime, on a sunlit terrace" width="1600" height="900" loading="lazy" decoding="async">
+        </picture>
+      <div class="story-hero-copy">
+        <a href="#storiesSection" class="story-back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> About</a>
+        <h2 id="storyTableTitle" tabindex="-1">A table in the hills</h2>
+        <p>Good food in the middle, everyone reaching for it. That is the whole idea.</p>
+      </div>
+    </div>
+    <div class="story-body">
+      <p>Come up into Wayanad and the air changes. The road winds, the green closes in, and sooner or later everyone in the car is hungry. Main Road, Kalpetta is a very good place for that to happen.</p>
+      <p>We call ourselves multi-cuisine, which really means nobody has to agree. One person wants Mandhi. Another wants porotta and beef. Someone small wants noodles and a milkshake. They all sit down together, and that is what we mean by <em>made for every table</em>.</p>
+      <p>Here in Kalpetta there is a bright dining hall, an open-air terrace among the palms and easy parking out front. You will find Newform at Kakkavayal and 5th Mile too. Come hungry, order one dish too many, stay a while.</p>
+      <div class="story-actions">
+        <a href="#menuSection" class="contact-btn contact-btn-primary"><i class="fa-solid fa-utensils" aria-hidden="true"></i> See the menu</a>
+        <a href="#storyArabia" class="contact-btn">Rice, smoke and a long road from Arabia <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+      </div>
+    </div>
+  </article>
+
+  <article id="storyArabia" class="story-page story-arabia" aria-labelledby="storyArabiaTitle">
+    <div class="story-hero">
+        <picture>
+          <source media="(max-width: 900px)" srcset="/about/story-arabia-960.webp" width="960" height="800">
+          <img src="/about/story-arabia-full.webp" alt="A brass platter of roast chicken, saffron rice and dates beside an Arabian coffee pot" width="1600" height="900" loading="lazy" decoding="async">
+        </picture>
+      <div class="story-hero-copy">
+        <a href="#storiesSection" class="story-back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> About</a>
+        <h2 id="storyArabiaTitle" tabindex="-1">Rice, smoke and a long road from Arabia</h2>
+        <p>Mandhi and Alfaham crossed a sea to get here. They have settled in nicely.</p>
+      </div>
+    </div>
+    <div class="story-body">
+      <p>Mandhi comes from Yemen. Traditionally the meat and rice are cooked slowly in a pit oven, so the rice catches everything the meat gives up. It was always food for a gathering, and it still tastes best from a platter with several hands around it.</p>
+      <p>Alfaham takes its name from the Arabic word for charcoal, and charcoal is what ours is grilled over. Have it classic, honey, peri peri or Afghani. Or have it Kanthari, with the tiny, fierce chilli that grows in Kerala gardens: an Arabian grill that has learned to speak Malayalam.</p>
+      <p>None of this is as far from home as it sounds. Arab traders were sailing to this coast for pepper many centuries ago, and in our own time Kerala families have carried the flavours of the Gulf back with them. The two kitchens are old friends. We just gave them one table.</p>
+      <div class="story-actions">
+        <a href="#menuSection" class="contact-btn contact-btn-primary"><i class="fa-solid fa-utensils" aria-hidden="true"></i> See the menu</a>
+        <a href="#storyKerala" class="contact-btn">Kerala, right where it belongs <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+      </div>
+    </div>
+  </article>
+
+  <article id="storyKerala" class="story-page story-kerala" aria-labelledby="storyKeralaTitle">
+    <div class="story-hero">
+        <picture>
+          <source media="(max-width: 900px)" srcset="/about/story-kerala-960.webp" width="960" height="800">
+          <img src="/about/story-kerala-full.webp" alt="A Kerala spread on banana leaf: porotta, beef fry, fish curry, chicken and rice, with cold drinks" width="1600" height="900" loading="lazy" decoding="async">
+        </picture>
+      <div class="story-hero-copy">
+        <a href="#storiesSection" class="story-back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> About</a>
+        <h2 id="storyKeralaTitle" tabindex="-1">Kerala, right where it belongs</h2>
+        <p>Pepper, curry leaf, a stack of hot porotta. Some things need no translation.</p>
+      </div>
+    </div>
+    <div class="story-body">
+      <p>Wayanad is spice country. Pepper climbs the trees here, cardamom grows in the shade, and coffee flowers across the slopes. Cook in a place like this and the hills get into the food.</p>
+      <p>So there is Beef Ularthiyathu, the dark, peppery Kerala beef fry. There are prawns varattu, thick with masala. And there is porotta, coiled and flaky, made for tearing with your fingers and dragging through whatever is left on the plate.</p>
+      <p>Then something cold: a mint lime, a tender coconut, a tall avil milk. Or the Newform Falooda, the one glass on the menu that carries our own name.</p>
+      <div class="story-actions">
+        <a href="#menuSection" class="contact-btn contact-btn-primary"><i class="fa-solid fa-utensils" aria-hidden="true"></i> See the menu</a>
+        <a href="#storyTable" class="contact-btn">A table in the hills <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+      </div>
+    </div>
+  </article>
 
   <!-- Contact -->
   <section id="contactSection" class="site-section contact-section" aria-labelledby="contactTitle" data-page="contact">

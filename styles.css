@@ -2856,3 +2856,58 @@ html.pages-multi[data-current-page="home"] footer { display: none; }
 /* Error toasts: warning icon instead of a green tick. */
 .toast-status-icon.is-error { color: #dc2626; }
 .toast.toast-error { border-color: color-mix(in srgb, #dc2626 35%, var(--glass-border)); }
+
+/* ---------- Our story: cards in About, and the three pages they open ---------- */
+.stories-section { border-top: 1px solid var(--glass-border); }
+.story-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 14px; }
+.story-card { display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-lg); border: 1px solid var(--glass-border); background: var(--card-bg); box-shadow: var(--shadow-card); color: var(--text-main); text-decoration: none; }
+.story-card img { display: block; width: 100%; height: auto; aspect-ratio: 6 / 5; object-fit: cover; }
+.story-card-copy { display: grid; gap: 6px; padding: 18px 20px 22px; font-size: .9rem; line-height: 1.5; color: var(--text-muted); }
+.story-card strong { font-family: var(--font-heading); font-size: 1.15rem; line-height: 1.25; color: var(--text-title); }
+.story-card:hover { border-color: var(--gold-primary); }
+:is(.story-card, .story-back):focus-visible { outline: 3px solid var(--gold-primary); outline-offset: 3px; }
+
+.story-page { display: none; }
+html[data-story] [data-page] { display: none !important; }
+html[data-story="table"] #storyTable,
+html[data-story="arabia"] #storyArabia,
+html[data-story="kerala"] #storyKerala { display: block; animation: story-in .35s ease; }
+@keyframes story-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { html[data-story] .story-page { animation: none; } }
+
+/* The photos leave their left side empty for the words, so the ink follows the photo, not the theme. */
+.story-table { --story-ink: #2e2118; --story-ink-soft: #54443a; }
+.story-arabia { --story-ink: #35200f; --story-ink-soft: #573c26; }
+.story-kerala { --story-ink: #ffffff; --story-ink-soft: #dcebe5; }
+/* Pulled up under the sticky header so the photo starts at the top of the screen. */
+.story-hero { position: relative; margin-top: -82px; display: grid; align-items: center; aspect-ratio: 16 / 9; width: 100%; max-height: 82vh; overflow: hidden; }
+.story-hero picture { position: absolute; inset: 0; }
+.story-hero img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.story-hero-copy { position: relative; width: 39%; padding-left: max(var(--gutter), calc((100% - var(--content-max)) / 2)); color: var(--story-ink); }
+.story-hero h2 { margin: 0 0 18px; font-family: var(--font-heading); font-size: clamp(2rem, 4vw, 4rem); font-weight: 700; line-height: 1.05; text-wrap: balance; outline: none; }
+.story-hero-copy > p { max-width: 34ch; font-size: clamp(1rem, 1.3vw, 1.25rem); line-height: 1.6; color: var(--story-ink-soft); }
+.story-back { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: 14px; font-size: .9rem; font-weight: 700; color: inherit; text-decoration: none; }
+.story-back:hover { text-decoration: underline; }
+.story-body { max-width: calc(62ch + 2 * var(--gutter)); margin: 0 auto; padding: 64px var(--gutter) 80px; }
+.story-body p { margin: 0 0 24px; font-size: 1.08rem; line-height: 1.8; color: var(--text-main); }
+.story-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 36px; }
+
+@media (max-width: 900px) {
+  /* Phones and small tablets: the food side of the photo on top, the words below in theme colours. */
+  .story-hero { margin-top: -64px; display: block; aspect-ratio: auto; max-height: none; }
+  .story-hero picture { position: static; }
+  .story-hero img { height: auto; aspect-ratio: 6 / 5; max-height: 56svh; }
+  .story-hero-copy { width: auto; padding: 14px var(--gutter) 0; color: var(--text-title); }
+  .story-hero-copy > p { max-width: none; font-size: 1.08rem; color: var(--text-muted); }
+  .story-hero h2 { margin-bottom: 12px; }
+  .story-back { margin-bottom: 4px; }
+  .story-body { padding: 24px var(--gutter) 48px; }
+  .story-body p { margin-bottom: 18px; font-size: 1rem; line-height: 1.75; }
+}
+@media (max-width: 768px) {
+  .story-cards { grid-template-columns: 1fr; gap: 12px; }
+  .story-card { display: grid; grid-template-columns: 38% 1fr; align-items: center; }
+  .story-card img { height: 100%; min-height: 124px; aspect-ratio: auto; }
+  .story-card-copy { padding: 14px 16px; font-size: .84rem; }
+  .story-card strong { font-size: 1.02rem; }
+}
