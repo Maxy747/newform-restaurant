@@ -556,8 +556,6 @@ function setupEventListeners() {
   setupStories({ isMultiPage, pageForHash: PAGE_FOR_HASH, pageAnchorY }); // before setupPages: its links come first
   setupPages();
   setupScrollReveal();
-  setupPlaceSlideshow();
-  setupPlaceParallax();
   setupGallery();
   updateOpenStatus();
   setInterval(updateOpenStatus, 60000);
@@ -1482,74 +1480,6 @@ function observeReveal(elements) {
   elements.forEach(element => (revealObserver ? revealObserver.observe(element) : element.classList.add('is-in')));
 }
 
-// "Our place" band: the photo drifts slower than the page (parallax). Only runs while the
-// band is on screen, moves a single transform, and is skipped for reduced motion.
-function setupPlaceParallax() {
-  const band = document.getElementById('placeBand');
-  const image = band?.querySelector('.place-media'); // moves the whole slideshow
-  if (!band || !image || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  let visible = false;
-  let queued = false;
-  const update = () => {
-    queued = false;
-    const box = band.getBoundingClientRect();
-    // -1 when the band enters at the bottom, +1 when it leaves at the top.
-    const progress = Math.max(-1, Math.min(1, (window.innerHeight / 2 - (box.top + box.height / 2)) / (window.innerHeight / 2 + box.height / 2)));
-    image.style.transform = `translate3d(0, ${(progress * 9).toFixed(2)}%, 0)`;
-  };
-  const onScroll = () => {
-    if (!visible || queued) return;
-    queued = true;
-    requestAnimationFrame(update);
-  };
-  new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; if (visible) onScroll(); }).observe(band);
-  window.addEventListener('scroll', onScroll, { passive: true });
-  window.addEventListener('resize', onScroll, { passive: true });
-}
-
-// "Our place" band slideshow: cross-fades through the gallery photos (the bundled ones first,
-// then the admin's once they load), with a slow zoom on each. Runs only while the band is on
-// screen and the tab is visible; never moves on to a photo that hasn't loaded yet.
-const PLACE_SLIDE_MS = 5500;
-let refreshPlaceSlides = () => {};
-function setupPlaceSlideshow() {
-  const band = document.getElementById('placeBand');
-  const media = band?.querySelector('.place-media');
-  if (!band || !media) return;
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let index = 0, timer = 0, visible = false;
-  const slides = () => [...media.querySelectorAll('.place-slide')];
-  // Hidden slides are lazy and browsers won't fetch an invisible lazy image, so fetch the
-  // upcoming one explicitly a slide ahead.
-  const preload = offset => { const list = slides(); const slide = list[(index + offset) % list.length]; if (slide) slide.loading = 'eager'; };
-  const advance = () => {
-    const list = slides();
-    const next = list[(index + 1) % list.length];
-    if (list.length < 2) return;
-    if (!next.complete || !next.naturalWidth) return preload(1);
-    list[index].classList.remove('is-active');
-    index = (index + 1) % list.length;
-    next.classList.add('is-active');
-    preload(1);
-  };
-  const sync = () => {
-    const run = visible && !document.hidden && !reduced && slides().length > 1;
-    if (run) preload(1);
-    if (run && !timer) timer = setInterval(advance, PLACE_SLIDE_MS);
-    if (!run && timer) { clearInterval(timer); timer = 0; }
-  };
-  refreshPlaceSlides = () => {
-    const photos = [...document.querySelectorAll('.gallery-grid .gallery-item img')];
-    if (photos.length < 2) return;
-    media.innerHTML = photos.map((photo, i) => `<img class="place-slide${i === 0 ? ' is-active' : ''}" src="${escapeHTML(photo.getAttribute('src'))}" srcset="${escapeHTML(photo.getAttribute('srcset') || '')}" sizes="100vw" alt="" decoding="async"${i === 0 ? '' : ' loading="lazy"'}${i === 0 ? '' : ' loading="lazy"'}>`).join('');
-    index = 0;
-    sync();
-  };
-  refreshPlaceSlides();
-  new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; sync(); }).observe(band);
-  document.addEventListener('visibilitychange', sync);
-}
-
 // Gallery: photos come from the gallery_photos table (admins manage them in Settings); the
 // six bundled photos in the HTML stay if the backend can't be reached. Tap a photo to open it
 // full size; arrows, keyboard (left/right/Esc) and swipe move between photos; tapping the dark
@@ -1641,7 +1571,6 @@ async function loadGalleryPhotos(grid) {
         </button>`;
   }).join('');
   observeReveal(grid.querySelectorAll('.gallery-item'));
-  refreshPlaceSlides();
 }
 
 // Liquid-glass nav: one bubble sits under the active item and glides (with a brief
