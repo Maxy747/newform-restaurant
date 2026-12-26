@@ -4,11 +4,13 @@ import { escapeHTML, money, OPENS_AT } from './oms-policy.js';
 import { createCategories } from './categories.js';
 import { createSpecials } from './specials.js';
 import { createFeaturedSelector, featuredPrice } from './featured-dish.js';
+import { STORY_FOR_HASH, setupStories } from './about-stories.js';
 
 // Always open at the top: stop the browser restoring the old scroll position on
 // refresh, and drop a leftover #section from the address so it can't jump there.
+// Story pages keep theirs: it is the page's own address.
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-if (location.hash) history.replaceState(history.state, '', location.pathname + location.search);
+if (location.hash && !STORY_FOR_HASH[location.hash]) history.replaceState(history.state, '', location.pathname + location.search);
 window.scrollTo({ top: 0, behavior: 'instant' });
 
 // Default Menu Dataset extracted directly from Newform Multi Cuisine Restaurant Menu Cards
@@ -551,6 +553,7 @@ function setupEventListeners() {
   setupCategoryVisibility();
   setupMenuReveal();
   setupSectionNav();
+  setupStories({ isMultiPage, pageForHash: PAGE_FOR_HASH, pageAnchorY }); // before setupPages: its links come first
   setupPages();
   setupScrollReveal();
   setupPlaceSlideshow();
@@ -587,7 +590,7 @@ function syncSiteUi(ui) {
 // 'multi' shows one page per nav tab (data-page in index.html) and cross-fades between them while
 // the header, phone bar and cart stay. Cached so the inline <head> script picks the page before paint.
 const SITE_PAGES_CACHE_KEY = 'newform_site_pages_v1';
-const PAGE_FOR_HASH = { '': 'home', '#': 'home', '#menuSection': 'menu', '#placeBand': 'about', '#aboutSection': 'about', '#gallerySection': 'about', '#contactSection': 'contact' };
+const PAGE_FOR_HASH = { '': 'home', '#': 'home', '#menuSection': 'menu', '#placeBand': 'about', '#aboutSection': 'about', '#storiesSection': 'about', '#storyTable': 'about', '#storyArabia': 'about', '#storyKerala': 'about', '#gallerySection': 'about', '#contactSection': 'contact' };
 const HASH_FOR_PAGE = { home: '', menu: '#menuSection', about: '#placeBand', contact: '#contactSection' };
 const PAGE_FADE_MS = 260;
 const isMultiPage = () => document.documentElement.classList.contains('pages-multi');
@@ -1393,7 +1396,7 @@ function setupSectionNav() {
     about: document.getElementById('placeBand'),
     contact: document.getElementById('contactSection'),
   };
-  document.querySelectorAll('a[href="#placeBand"], a[href="#gallerySection"], a[href="#aboutSection"], a[href="#contactSection"]').forEach(link => {
+  document.querySelectorAll('a[href="#placeBand"], a[href="#gallerySection"], a[href="#aboutSection"], a[href="#storiesSection"], a[href="#contactSection"]').forEach(link => {
     link.addEventListener('click', event => {
       const section = document.querySelector(link.getAttribute('href'));
       if (!section) return;
@@ -1422,7 +1425,8 @@ function setupSectionNav() {
     const line = window.innerHeight * 0.4;
     const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
     let key = 'home';
-    if (isMultiPage()) key = currentPage();
+    if (document.documentElement.dataset.story) key = 'about'; // the story pages belong to About
+    else if (isMultiPage()) key = currentPage();
     else {
       if (menu && menu.getBoundingClientRect().top <= line) key = 'menu';
       if (sections.about && sections.about.getBoundingClientRect().top <= line) key = 'about';
