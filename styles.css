@@ -442,23 +442,6 @@ html { scroll-behavior: smooth; }
   .center-dish-wrapper:hover .center-dish-img.hero-shop-logo { transform:none; }
 }
 
-.garnish-leaf {
-  position: absolute;
-  width: 32px;
-  height: 32px;
-  pointer-events: none;
-  animation: floatLeaf 4s ease-in-out infinite alternate;
-}
-
-.garnish-1 { top: -10px; right: 20px; animation-delay: 0s; }
-.garnish-2 { bottom: 0px; left: 10px; animation-delay: 1.5s; }
-.garnish-3 { top: 40%; right: -20px; animation-delay: 0.8s; }
-
-@keyframes floatLeaf {
-  0% { transform: translateY(0) rotate(0deg); }
-  100% { transform: translateY(-10px) rotate(15deg); }
-}
-
 .hero-right-col {
   display: flex;
   flex-direction: column;
