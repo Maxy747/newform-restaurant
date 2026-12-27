@@ -385,7 +385,7 @@ html { scroll-behavior: smooth; }
 .hero-main-title {
   font-family: var(--font-heading);
   font-size: clamp(2.2rem, 4.5vw, 3.4rem);
-  font-weight: 300;
+  font-weight: 800;
   line-height: 1.15;
   letter-spacing: 6px;
   text-transform: uppercase;
