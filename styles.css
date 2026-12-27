@@ -2350,6 +2350,8 @@ html.reveal-ready .reveal.is-in { opacity: 1; translate: none; }
 .place-copy .section-kicker { color: #ffcf8a; }
 /* Two fixed lines (the break is in the HTML), sized so the longer one fits a 320px phone. */
 .place-copy h2 { white-space: nowrap; margin: 0 0 14px; font-family: var(--font-heading); font-size: clamp(1.4rem, 7.4vw, 3.2rem); font-weight: 700; line-height: 1.05; color: #fff; text-shadow: 0 4px 24px rgba(0, 0, 0, .3); }
+/* The round logo stands in for the O; the white ring keeps its black edge visible on the photo. */
+.place-logo-o { width: .68em; height: .68em; margin: 0 .1em 0 .07em; vertical-align: .01em; border-radius: 50%; box-shadow: 0 0 0 .05em #fff; }
 .place-copy p { max-width: 46ch; margin: 0 0 24px; font-size: 1.02rem; line-height: 1.7; color: rgba(255, 255, 255, .88); }
 .place-link {
   display: inline-flex; align-items: center; gap: 10px; min-height: 46px; padding: 10px 22px;
