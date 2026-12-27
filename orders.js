@@ -10,6 +10,8 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
  let historyPage=0,realtimeTimer,liveMapEl=null;
  // The order whose "Cancel this order?" question is open; kept here so the 10-second refresh doesn't close it.
  let askingCancel=null;
+ // Opened from a "reset your password" email: resetting shows the new-password form, linkExpired asks for a new link.
+ let resetting=false,linkExpired=false;
  const lastStatus=new Map();
  // deliveryPin is where the rider goes (a map pin); deliveryQuote is the server's road-distance fee for it.
  let deliveryQuote=null,quoteVersion=0,deliveryPin=null,lastPin=null;
@@ -241,18 +243,23 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   const content=$('accountContent');
   if(!isSupabaseConfigured){content.textContent='Account service is not configured yet.';return;}
   const user=getSession()?.user;
+  if(user&&resetting){renderNewPassword(user);return;}
+  if(!user)resetting=false;
+  if(!user&&linkExpired){renderForgotPassword();return;}
   if(!user) {
    content.innerHTML=`<div class="acct">
     <div class="acct-welcome"><img src="${logoSrc}" alt="" width="52" height="52"><div><h3>Welcome to NEWFORM</h3><p>Sign in to save your address and see every order. Ordering as a guest works too.</p></div></div>
     <form id="accountSignInForm" class="acct-form" novalidate>
      <label>Email<input id="accountEmail" class="form-control" type="email" autocomplete="email" placeholder="you@example.com"></label>
      <label>Password<input id="accountPassword" class="form-control" type="password" autocomplete="current-password" placeholder="Password"></label>
+     <button id="accountForgot" type="button" class="acct-link acct-forgot">Forgot password?</button>
      <button id="accountSignIn" type="submit" class="btn-minimal btn-primary-minimal acct-wide">SIGN IN</button>
      <p class="acct-switch">New here? <button id="accountSignUp" type="button" class="acct-link">Create an account</button></p>
      <p id="authStatus" class="acct-status" role="status"></p>
     </form>
    </div>`;
    $('accountSignInForm').onsubmit=event=>{event.preventDefault();run(()=>authenticate(false))({currentTarget:$('accountSignIn')});};
+   $('accountForgot').onclick=renderForgotPassword;
    $('accountSignUp').onclick=renderRegistration;return;
   }
   const displayName=profile?.full_name||user.email.split('@')[0];
@@ -318,11 +325,68 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   $('accountContent').scrollTop=0;
   $('accountEmail').focus({preventScroll:true});
  }
+ // Step 1 of a reset: email the link. The answer never says whether the account exists.
+ function renderForgotPassword() {
+  if($('forgotForm'))return; // a background refresh must not wipe what is being typed
+  const email=$('accountEmail')?.value||'';
+  $('accountContent').innerHTML=`<form id="forgotForm" class="acct acct-form" novalidate>
+   <button type="button" id="backToSignIn" class="acct-link acct-back">← Back to sign in</button>
+   <h3>Forgot password</h3><p>${linkExpired?'That email link has expired or was already used. To reset your password, ask for a new link here.':'Enter your account email. We’ll send you a link to confirm it’s you and set a new password.'}</p>
+   <label>Email<input id="accountEmail" class="form-control" type="email" autocomplete="email" placeholder="you@example.com" value="${e(email)}"></label>
+   <button id="sendReset" type="submit" class="btn-minimal btn-primary-minimal acct-wide">SEND RESET LINK</button>
+   <p id="authStatus" class="acct-status" role="status"></p>
+  </form>`;
+  $('backToSignIn').onclick=()=>{linkExpired=false;renderAccount();};
+  $('forgotForm').onsubmit=event=>{event.preventDefault();run(async()=>{
+   const email=$('accountEmail').value.trim(),status=$('authStatus');
+   if(!email||!$('accountEmail').checkValidity())throw new Error('Enter a valid email.');
+   status.textContent='';
+   // The link returns to the address the customer is on now, so it follows the site to a new domain.
+   const {error}=await supabase.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});
+   if(error){const friendly=authError(error);status.textContent=friendly.message;throw friendly;}
+   status.textContent=`If ${email} has an account, a reset link is on its way. Open it to set a new password. Check your spam folder too.`;
+  })({currentTarget:$('sendReset')});};
+  $('accountContent').scrollTop=0;
+  $('accountEmail').focus({preventScroll:true});
+ }
+ // Step 2: the email link signed them in; choose the new password.
+ function renderNewPassword(user) {
+  if($('newPasswordForm'))return;
+  $('accountContent').innerHTML=`<form id="newPasswordForm" class="acct acct-form" novalidate>
+   <h3>Set a new password</h3><p>For ${e(user.email)}</p>
+   <input type="email" autocomplete="username" value="${e(user.email)}" hidden>
+   <label>New password<input id="newPassword" class="form-control" type="password" autocomplete="new-password" placeholder="At least 6 characters"></label>
+   <label>Confirm new password<input id="confirmNewPassword" class="form-control" type="password" autocomplete="new-password" placeholder="Type it again"></label>
+   <button id="saveNewPassword" type="submit" class="btn-minimal btn-primary-minimal acct-wide">SAVE NEW PASSWORD</button>
+   <p class="acct-switch"><button id="keepPassword" type="button" class="acct-link">Not now</button></p>
+   <p id="authStatus" class="acct-status" role="status"></p>
+  </form>`;
+  $('keepPassword').onclick=()=>{resetting=false;renderAccount();};
+  $('newPasswordForm').onsubmit=event=>{event.preventDefault();run(async()=>{
+   const password=$('newPassword').value,status=$('authStatus');
+   const refuse=error=>{status.textContent=error.message;throw error;};
+   if(password.length<6)refuse(new Error('Use at least 6 characters for your password.'));
+   if(password!==$('confirmNewPassword').value)refuse(new Error('Passwords do not match.'));
+   const {error}=await supabase.auth.updateUser({password});
+   if(error)refuse(authError(error));
+   resetting=false;toast('Password changed. You are signed in.');await renderAccount();
+  })({currentTarget:$('saveNewPassword')});};
+  $('accountContent').scrollTop=0;
+ }
+ // The site was opened from a password email: works = the link signed them in.
+ function passwordLink(works) {
+  resetting=works;linkExpired=!works;
+  if(!works&&getSession()?.user){linkExpired=false;toast('That email link has expired or was already used.','error');}
+ }
  // Supabase auth messages are technical ("email rate limit exceeded"); say what to do instead.
  function authError(error) {
   const code=error?.code||'',text=String(error?.message||'').toLowerCase();
   let message=error?.message||'Something went wrong. Please try again.';
-  if(code==='over_email_send_rate_limit'||text.includes('rate limit'))message='Too many sign-ups right now, so we could not send the verification email. Please try again in a little while, or place your order as a guest.';
+  if(text.includes('only request this after'))message='Please wait a minute before asking for another email.';
+  else if(code==='email_address_not_authorized'||text.includes('not authorized')||text.includes('error sending'))message='We can’t send emails right now. Please try again later, or place your order as a guest.';
+  else if(code==='same_password')message='Choose a password different from your old one.';
+  else if(code==='session_not_found'||error?.name==='AuthSessionMissingError')message='This link is no longer valid. Sign out and ask for a new one.';
+  else if(code==='over_email_send_rate_limit'||text.includes('rate limit'))message='Too many emails requested right now, so we could not send yours. Please try again in a little while, or place your order as a guest.';
   else if(code==='invalid_credentials'||text.includes('invalid login'))message='Wrong email or password.';
   else if(code==='email_not_confirmed'||text.includes('not confirmed'))message='Please verify your email first: open the link we sent (check spam). Use "Resend verification email" if needed.';
   else if(code==='user_already_exists'||text.includes('already registered'))message='An account with this email already exists. Sign in instead.';
@@ -520,5 +584,5 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
    });
   } finally{paying=false;}
  }
- return {init,sessionChanged,renderAccount,renderOrders,placeOrder,updateCheckout,closeTracking,openDetail,getRole:()=>role,getShop:shop};
+ return {init,sessionChanged,renderAccount,passwordLink,renderOrders,placeOrder,updateCheckout,closeTracking,openDetail,getRole:()=>role,getShop:shop};
 }
