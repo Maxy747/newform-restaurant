@@ -2439,6 +2439,10 @@ html.reveal-ready .gallery-item.is-in img { scale: 1; }
   }
   .place-band .place-copy { padding-top: calc(var(--photo-h) * .6); }
 }
+/* Beside the sign: keep the heading narrow enough to stop before it. */
+@media (min-width: 1201px) {
+  .place-copy h2 { font-size: clamp(2.1rem, 3.5vw, 3.8rem); }
+}
 @media (max-width: 768px) {
   .place-copy { padding: 48px var(--gutter) 56px; }
   .place-copy p { font-size: .95rem; }
