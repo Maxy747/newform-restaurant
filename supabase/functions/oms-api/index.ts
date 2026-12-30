@@ -1,5 +1,5 @@
 import {db,checked,rpc,razorpay,paymentConfigured} from '../_shared/server.js';
-import {requireUUID,sha256,validHmac,canViewOrder,publicOrder,customerCancel} from '../_shared/security.js';
+import {requireUUID,sha256,validHmac,canViewOrder,publicOrder,customerCancel,clientAddress} from '../_shared/security.js';
 import {roadQuote} from '../_shared/delivery.js';
 import {shopStatus,ORDERING_MODES} from '../_shared/hours.js';
 import {normalizeBillingSettings} from '../_shared/billing.js';
@@ -42,7 +42,7 @@ async function handle(req:Request):Promise<Response>{
    const employee=checked(await db.from('restaurant_roles').select('role').eq('user_id',userId).maybeSingle());
    role=profile?.role==='admin'?'admin':employee?.role||'customer';
   }
-  const identity=userId||req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()||'anonymous';
+  const identity=userId||clientAddress(req.headers);
   const bucket=await sha256(identity+':'+(body.action==='create'?'checkout':'api'));
   if(!await rpc('oms_rate_limit',{p_bucket:bucket,p_limit:body.action==='create'?10:120})) return json({error:'Too many requests. Please wait a minute.'},429);
   // select('*') keeps this working before and after the delivery_enabled column exists.
