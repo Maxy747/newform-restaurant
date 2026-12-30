@@ -824,6 +824,8 @@ html { scroll-behavior: smooth; }
   font-weight: 700;
 }
 
+.menu-section > .section-header { transition: opacity .18s ease; }
+.menu-section > .section-header.is-under-bar { opacity: 0; }
 .search-note { margin: -4px 0 16px; padding: 0 4px; font-size: .84rem; color: var(--text-muted); }
 
 /* Placeholders while the menu loads. */

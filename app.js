@@ -558,6 +558,7 @@ function setupEventListeners() {
   startSearchPlaceholderAnimation(searchInput);
   setupCategoryVisibility();
   setupMenuReveal();
+  setupMenuHeading();
   setupSectionNav();
   setupStories({ isMultiPage, pageForHash: PAGE_FOR_HASH, pageAnchorY }); // before setupPages: its links come first
   setupPages();
@@ -1403,6 +1404,24 @@ function setupMenuReveal() {
       smoothScrollTo(Math.max(0, target));
     });
   });
+}
+
+// The heading fades out as it slides under the search bar, so the bar never cuts "OUR MENU" in half.
+function setupMenuHeading() {
+  const heading = document.querySelector('#menuSection .section-header');
+  const controls = document.querySelector('.controls-wrapper');
+  const bar = controls?.querySelector('.controls-container');
+  if (!heading || !bar) return;
+  const update = () => {
+    const showing = !controls.matches('.awaiting-scroll, .past-menu');
+    heading.classList.toggle('is-under-bar', showing && heading.firstElementChild.getBoundingClientRect().top < bar.getBoundingClientRect().bottom);
+  };
+  window.addEventListener('scroll', update, { passive: true });
+  window.addEventListener('resize', update, { passive: true });
+  new ResizeObserver(update).observe(bar);
+  // The bar moves for a moment after the scroll that opened or closed it.
+  controls.addEventListener('transitionend', update);
+  update();
 }
 
 // ABOUT / CONTACT links glide to their sections (same easing as the menu link), and the
