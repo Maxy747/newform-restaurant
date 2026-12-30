@@ -779,6 +779,8 @@ html { scroll-behavior: smooth; }
   .category-scroll {
     padding-bottom: 6px;
     scroll-snap-type: x proximity;
+    /* Tabs stop inside the row's own padding, so the first one is never cut off at the edge. */
+    scroll-padding-inline: 8px;
   }
 
   .cat-tab {
@@ -821,6 +823,21 @@ html { scroll-behavior: smooth; }
   color: var(--gold-primary);
   font-weight: 700;
 }
+
+.search-note { margin: -4px 0 16px; padding: 0 4px; font-size: .84rem; color: var(--text-muted); }
+
+/* Placeholders while the menu loads. */
+.food-card-skeleton { min-height: 280px; pointer-events: none; animation: skeleton-pulse 1.4s ease-in-out infinite; }
+.skeleton-photo { aspect-ratio: 1; border-radius: 18px; background: var(--glass-border); }
+.skeleton-line { height: 14px; margin: 14px 4px 0; border-radius: 7px; background: var(--glass-border); }
+.skeleton-short { width: 45%; }
+@keyframes skeleton-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .food-card-skeleton { animation: none; } }
+
+.dish-sheet-pairs { margin-top: 16px; }
+.dish-sheet-pairs h4 { margin: 0 0 8px; font-size: .84rem; }
+.dish-sheet-pairs div { display: flex; flex-wrap: wrap; gap: 8px; }
+.dish-sheet-pairs button { min-height: 44px; padding: 8px 16px; border: 1px solid var(--glass-border); border-radius: var(--radius-full); background: var(--btn-minimal-bg); color: var(--text-title); font: inherit; font-size: .82rem; cursor: pointer; }
 
 .food-grid {
   display: grid;
@@ -867,7 +884,7 @@ html { scroll-behavior: smooth; }
   .search-box { min-width: 0; }
   .search-input { min-height: 48px; font-size: 0.98rem; }
   .diet-filter-toggle { min-width: 98px; font-size: .72rem; padding: 10px 9px; }
-  .menu-section { margin: 22px auto 32px; scroll-margin-top: 126px; }
+  .menu-section { margin: 22px auto 32px; scroll-margin-top: 200px; }
   .section-header { padding: 0 4px; margin-bottom: 14px; }
   .add-cart-btn { padding: 11px 22px; font-size: 0.84rem; }
   .info-card {

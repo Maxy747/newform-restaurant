@@ -4,6 +4,7 @@ import {roadQuote} from '../_shared/delivery.js';
 import {shopStatus,ORDERING_MODES} from '../_shared/hours.js';
 import {normalizeBillingSettings} from '../_shared/billing.js';
 import {parseOrigins,originAllowed,corsOrigin} from '../_shared/origins.js';
+import {indianMobile,PHONE_ERROR} from '../_shared/phone.js';
 import {providerPaymentStatus,refundPaise,refundRejected,refundStatus,matchingRefund} from '../_shared/refunds.js';
 
 const origins=parseOrigins(Deno.env.get('SITE_ORIGINS'),Deno.env.get('SITE_ORIGIN'));
@@ -193,6 +194,7 @@ async function handle(req:Request):Promise<Response>{
   if(body.action==='create') {
    if(body.method==='razorpay'&&!paymentConfigured()) throw new Error('Online payments are not configured yet');
    if(typeof body.token!=='string'||!/^[a-f0-9]{64}$/.test(body.token)) throw new Error('Invalid tracking key');
+   if(!indianMobile(body.customer?.phone)) throw new Error(PHONE_ERROR);
    const id=await rpc('oms_create_order',{p_user:userId,p_request:requireUUID(body.requestId),p_token_hash:await sha256(body.token),p_customer:body.customer,p_items:body.items,p_method:body.method});
    return json({order:publicOrder(await access(id,false))});
   }

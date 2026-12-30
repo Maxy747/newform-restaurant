@@ -897,6 +897,14 @@ test('PostgreSQL migration and order/payment/RLS lifecycle',async t=>{
   const o=(await q('select total,delivery_fee,subtotal,tax from public.orders where id=$1',[order]))[0];
   assert.equal(Number(o.delivery_fee),40);
   assert.equal(Number(o.total),Number(o.subtotal)+Number(o.tax)+40);
+  // All or nothing: if the very last step fails, no order, items, access key or used quote is left behind.
+  const saved=async()=>(await q('select (select count(*) from public.orders)::int orders,(select count(*) from public.order_items)::int items,(select count(*) from public.order_access)::int keys,(select count(*) from public.order_events)::int events,(select count(*) from public.delivery_quotes where order_id is not null)::int quotes'))[0];
+  await db.exec("create function public.test_fail() returns trigger language plpgsql as $$begin raise exception 'test failure';end$$; create trigger test_fail before update on public.delivery_quotes for each row execute function public.test_fail()");
+  const spare=await quote(40),before=await saved();
+  await db.exec('set role service_role');
+  await assert.rejects(place(spare),/test failure/);
+  await db.exec('reset role; drop trigger test_fail on public.delivery_quotes; drop function public.test_fail()');
+  assert.deepEqual(await saved(),before);
   // Prepay with a UPI advance on a delivery order: the advance is worked out on the total with the fee.
   await q("update public.checkout_settings set prepay_required=true,partial_payment=true,advance_percent=30,upi_id='newform@okaxis'");
   await db.exec('set role service_role');

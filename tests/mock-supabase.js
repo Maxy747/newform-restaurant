@@ -321,7 +321,10 @@ async function oms(body) {
   }
 }
 
-let menu = [
+// localStorage.mock_menu = JSON array of menu rows shows that menu instead; mock_slow = '3000' delays every table read.
+const mockMenu = (() => { try { return JSON.parse(localStorage.getItem('mock_menu')); } catch { return null; } })();
+const mockSlow = () => { try { return Number(localStorage.getItem('mock_slow')) || 0; } catch { return 0; } };
+let menu = mockMenu || [
   { id: 'm1', name: 'Chicken Mandhi', category: 'mandhi', diet: 'non-veg', tag: 'Chef Special', description: 'Authentic Mandhi chicken.', image: 'assets/mandhi.png', portionType: 'multi', pricesJSON: '{"quarter":260,"half":480,"full":900}', available: true },
   { id: 'a1', name: 'Alfaham Chicken', category: 'broast_alfaham', diet: 'non-veg', tag: 'Bestseller', description: 'Charcoal grilled.', image: 'assets/alfaham.png', portionType: 'multi', pricesJSON: { quarter: 248, half: 460, full: 880 }, available: true },
   { id: 'b1', name: 'Beef Fry', category: 'beef', diet: 'non-veg', tag: null, description: 'Kerala style.', image: 'assets/beeffry.png', portionType: 'single', price: 180, available: false },
@@ -349,7 +352,8 @@ function query(table) {
     update(fields) { op = 'update'; payload = fields; return builder; },
     delete() { op = 'delete'; return builder; },
     single() { single = true; return builder; }, maybeSingle() { maybe = true; return builder; },
-    then(resolve, reject) {
+    async then(resolve, reject) {
+      if (mockSlow()) await new Promise(done => setTimeout(done, mockSlow()));
       if (mockOffline()) { resolve({ data: null, error: { message: 'TypeError: Failed to fetch', details: '', hint: '', code: '' } }); return; }
       try {
         const match = row => filters.every(([c, v]) => row[c] === v);
