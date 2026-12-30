@@ -22,7 +22,7 @@
   "homepage": "https://github.com/JUUDER/newform-restaurant#readme",
   "dependencies": {
     "@supabase/supabase-js": "^2.112.4",
-    "vite": "^8.2.2"
+    "vite": "^8.4.6"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.8",
