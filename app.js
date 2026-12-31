@@ -8,6 +8,8 @@ import { createSpecials } from './specials.js';
 import { createFeaturedSelector, featuredPrice } from './featured-dish.js';
 import { STORY_FOR_HASH, setupStories } from './about-stories.js';
 
+const arrivedAt = location.hash; // the page a shared link asked for (syncSitePages)
+
 // Always open at the top: stop the browser restoring the old scroll position on
 // refresh, and drop a leftover #section from the address so it can't jump there.
 // Story pages keep theirs: it is the page's own address.
@@ -291,7 +293,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupDishSheet();
   await checkAdminState();
   await loadMenuData();
-  await categories.load();
+  await categories.load(menuItems);
   loadCartData();
   setupEventListeners();
   ordering.init();
@@ -607,7 +609,7 @@ function syncSitePages(mode) {
   if ((mode === 'multi') === isMultiPage()) return;
   const root = document.documentElement;
   root.classList.toggle('pages-multi', mode === 'multi');
-  if (mode === 'multi') root.dataset.currentPage = PAGE_FOR_HASH[location.hash] || 'home';
+  if (mode === 'multi') root.dataset.currentPage = PAGE_FOR_HASH[location.hash || arrivedAt] || 'home';
   else delete root.dataset.currentPage;
   window.dispatchEvent(new Event('scroll')); // re-run the nav highlight and menu bar for the new layout
 }
