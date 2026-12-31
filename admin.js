@@ -1,3 +1,4 @@
+import './frame-guard.js';
 import { supabase, isSupabaseConfigured } from './supabaseClient.js';
 import { createOmsApi, isOfflineError } from './oms-client.js';
 import { indexedStore } from './offline-store.js';
