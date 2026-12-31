@@ -1,6 +1,7 @@
 // Local-only fake Supabase backend for visual checks: `npx vite --mode mock`.
 // Never bundled in production builds (see vite.config.js). No network calls.
 import { financialYear } from '../billing.js';
+import { customerPhone, PHONE_ERROR } from '../supabase/functions/_shared/phone.js';
 import { customerCancel } from '../supabase/functions/_shared/security.js';
 const role = () => { try { return localStorage.getItem('mock_role') || 'admin'; } catch { return 'admin'; } };
 const signedIn = () => { try { return localStorage.getItem('mock_signed_out') !== '1'; } catch { return true; } };
@@ -93,7 +94,7 @@ async function oms(body) {
   const r = role();
   const view = order => r === 'kitchen' ? kitchenRedact(withDriver(order)) : withDriver(order);
   switch (body.action) {
-    case 'config': return { role: signedIn() ? r : 'customer', codEnabled, deliveryEnabled, orderingMode: mockOrderingMode(), siteTheme, siteUi, splashStyle, sitePages, stockTag, deliveryMaxKm, deliveryPerKm, ...paymentRules, owner: signedIn() && mockOwner(), access: ['admin', 'staff'].includes(r) ? (mockOwner() ? Object.fromEntries(ACCESS_KEYS.map(k => [k, true])) : adminAccess) : undefined, adminAccess: mockOwner() ? adminAccess : undefined, payments: false, testMode: true, deliveryRouting: true };
+    case 'config': return { role: signedIn() && mfaState() !== 'waiting' ? r : 'customer', secondStep: signedIn() && mfaState() === 'waiting', codEnabled, deliveryEnabled, orderingMode: mockOrderingMode(), siteTheme, siteUi, splashStyle, sitePages, stockTag, deliveryMaxKm, deliveryPerKm, ...paymentRules, owner: signedIn() && mockOwner(), access: ['admin', 'staff'].includes(r) ? (mockOwner() ? Object.fromEntries(ACCESS_KEYS.map(k => [k, true])) : adminAccess) : undefined, adminAccess: mockOwner() ? adminAccess : undefined, payments: false, testMode: true, deliveryRouting: true };
     case 'set_cod': codEnabled = body.enabled; return { codEnabled };
     case 'set_admin_access': adminAccess = Object.fromEntries(ACCESS_KEYS.map(k => [k, body.access?.[k] === true])); try { localStorage.setItem('mock_admin_access', JSON.stringify(adminAccess)); } catch { /* ignore */ } return { adminAccess };
     case 'team': return { team };
@@ -225,6 +226,26 @@ async function oms(body) {
       cashCounts.unshift({ id: 'cc' + Date.now(), business_day: body.day, counted_at: new Date().toISOString(), counted_by_name: 'Test Admin', opening_float: body.opening, counted, expected, difference: counted - expected, note: body.note || null });
       return { id: cashCounts[0].id };
     }
+    // A customer's checkout, with the checks the real one makes.
+    case 'create': {
+      const repeat = orders.find(o => o.request_id && o.request_id === body.requestId);
+      if (repeat) return { order: view(repeat) };
+      const c = body.customer || {}, phone = customerPhone(c.phone);
+      if (!phone) throw new Error(PHONE_ERROR);
+      if (!body.items?.length) throw new Error('Choose between 1 and 50 items');
+      if (c.order_type === 'delivery' && !c.quote_id) throw new Error('Delivery quote expired. Calculate it again');
+      const priced = body.items.map(line => {
+        const item = menu.find(m => m.id === line.id);
+        if (!item || item.available === false) throw new Error('An item is unavailable. Please refresh your menu');
+        const prices = typeof item.pricesJSON === 'string' ? JSON.parse(item.pricesJSON) : item.pricesJSON;
+        return { id: item.id, name: item.name, quantity: line.quantity, portion: line.portion, price: line.portion === 'single' ? item.price : prices[line.portion] };
+      });
+      const order = mk(++counter, 'new', 0, c.order_type, priced, { payment_method: body.method, customer_name: c.name, phone, delivery_address: c.address || null, table_number: c.table || null });
+      order.request_id = body.requestId; order.daily_number = counter - 40;
+      orders.push(order);
+      events[order.id] = [{ id: 1, event_type: 'order.created', detail: 'Order placed', created_at: order.created_at }];
+      signal(); return { order: view(order) };
+    }
     case 'counter_order': {
       // Same requestId → same sale, as oms_counter_order does (offline bills may be sent twice).
       const repeat = orders.find(o => o.request_id && o.request_id === body.requestId);
@@ -321,12 +342,17 @@ async function oms(body) {
   }
 }
 
-let menu = [
+// localStorage.mock_menu = JSON array of menu rows shows that menu instead; mock_slow = '3000' delays every table read.
+const mockMenu = (() => { try { return JSON.parse(localStorage.getItem('mock_menu')); } catch { return null; } })();
+const mockSlow = () => { try { return Number(localStorage.getItem('mock_slow')) || 0; } catch { return 0; } };
+let menu = mockMenu || [
   { id: 'm1', name: 'Chicken Mandhi', category: 'mandhi', diet: 'non-veg', tag: 'Chef Special', description: 'Authentic Mandhi chicken.', image: 'assets/mandhi.png', portionType: 'multi', pricesJSON: '{"quarter":260,"half":480,"full":900}', available: true },
   { id: 'a1', name: 'Alfaham Chicken', category: 'broast_alfaham', diet: 'non-veg', tag: 'Bestseller', description: 'Charcoal grilled.', image: 'assets/alfaham.png', portionType: 'multi', pricesJSON: { quarter: 248, half: 460, full: 880 }, available: true },
   { id: 'b1', name: 'Beef Fry', category: 'beef', diet: 'non-veg', tag: null, description: 'Kerala style.', image: 'assets/beeffry.png', portionType: 'single', price: 180, available: false },
   { id: 'v1', name: 'Paneer Butter Masala', category: 'veg', diet: 'veg', tag: null, description: 'Creamy.', image: 'assets/hero.png', portionType: 'single', price: 220, available: true },
 ];
+// A bigger practice menu: put rows in localStorage 'mock_menu'.
+try { menu = JSON.parse(localStorage.getItem('mock_menu')) || menu; } catch { /* keep the samples */ }
 let categories = [
   { id: 'mandhi', name: 'Mandhi & Rice', sort_order: 0, archived: false }, { id: 'broast_alfaham', name: 'Broast & Alfaham', sort_order: 1, archived: false },
   { id: 'beef', name: 'Beef Specials', sort_order: 2, archived: false }, { id: 'veg', name: 'Vegetarian', sort_order: 3, archived: false },
@@ -349,7 +375,8 @@ function query(table) {
     update(fields) { op = 'update'; payload = fields; return builder; },
     delete() { op = 'delete'; return builder; },
     single() { single = true; return builder; }, maybeSingle() { maybe = true; return builder; },
-    then(resolve, reject) {
+    async then(resolve, reject) {
+      if (mockSlow()) await new Promise(done => setTimeout(done, mockSlow()));
       if (mockOffline()) { resolve({ data: null, error: { message: 'TypeError: Failed to fetch', details: '', hint: '', code: '' } }); return; }
       try {
         const match = row => filters.every(([c, v]) => row[c] === v);
@@ -374,15 +401,24 @@ const mockOffline = () => { try { return localStorage.getItem('mock_offline') ==
 const mockRefuse = () => { try { return Number(localStorage.getItem('mock_refuse')) || 0; } catch { return 0; } };
 const refusal = status => ({ data: null, error: { name: 'FunctionsHttpError', message: 'Edge Function returned a non-2xx status code', context: { status, json: async () => ({ error: status === 401 ? 'Your session expired. Sign in again.' : 'Too many requests. Please wait a minute.' }) } } });
 const authListeners = new Set();
+// localStorage.mock_mfa: 'setup', 'waiting' (password entered, code not yet) or 'entered'.
+const mfaState = () => { try { return localStorage.getItem('mock_mfa'); } catch { return null; } };
 export const isSupabaseConfigured = true;
 export const supabase = {
   auth: {
     getSession: async () => ({ data: { session: session() } }),
     onAuthStateChange: fn => { authListeners.add(fn); return { data: { subscription: { unsubscribe: () => authListeners.delete(fn) } } }; },
-    signInWithPassword: async () => { localStorage.removeItem('mock_signed_out'); authListeners.forEach(fn => fn('SIGNED_IN', session())); return { data: { session: session() }, error: null }; },
+    signInWithPassword: async () => { localStorage.removeItem('mock_signed_out'); if (mfaState() === 'entered') localStorage.setItem('mock_mfa', 'waiting'); authListeners.forEach(fn => fn('SIGNED_IN', session())); return { data: { session: session() }, error: null }; },
     signOut: async () => { localStorage.setItem('mock_signed_out', '1'); authListeners.forEach(fn => fn('SIGNED_OUT', null)); return { error: null }; },
     refreshSession: async () => { if (mockRefuse() !== 401) return { data: { session: session() }, error: null }; localStorage.removeItem('mock_refuse'); localStorage.setItem('mock_signed_out', '1'); authListeners.forEach(fn => fn('SIGNED_OUT', null)); return { data: { session: null }, error: { name: 'AuthApiError', message: 'Invalid Refresh Token' } }; },
     signUp: async () => ({ data: {}, error: null }), resend: async () => ({ error: null }),
+    // Two-step login: any code but 000000 works. Signing in again asks for it.
+    mfa: {
+      listFactors: async () => ({ data: { all: mfaState() ? [{ id: 'f1', factor_type: 'totp', status: mfaState() === 'setup' ? 'unverified' : 'verified' }] : [] }, error: null }),
+      enroll: async () => { localStorage.setItem('mock_mfa', 'setup'); return { data: { id: 'f1', totp: { qr_code: 'data:image/svg+xml;utf-8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><path d="M1 1h3v3H1zM5 5h3v3H5z"/></svg>', secret: 'MOCKSECRET234567' } }, error: null }; },
+      unenroll: async () => { localStorage.removeItem('mock_mfa'); return { data: {}, error: null }; },
+      challengeAndVerify: async ({ code }) => { if (code === '000000') return { data: null, error: { message: 'Invalid TOTP code entered', code: 'mfa_verification_failed' } }; localStorage.setItem('mock_mfa', 'entered'); authListeners.forEach(fn => fn('MFA_CHALLENGE_VERIFIED', session())); return { data: {}, error: null }; },
+    },
   },
   functions: { invoke: async (name, { body }) => { if (mockOffline()) return { data: null, error: { name: 'FunctionsFetchError', message: 'Failed to send a request to the Edge Function' } }; if (mockRefuse()) return refusal(mockRefuse()); try { return { data: await oms(body), error: null }; } catch (error) { return { data: { error: error.message }, error: null }; } } },
   from: table => query(table),

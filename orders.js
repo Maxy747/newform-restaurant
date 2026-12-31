@@ -2,6 +2,7 @@ import {supabase as defaultSupabase,isSupabaseConfigured as defaultConfigured} f
 import {escapeHTML as e,money,statusLabel as label,hasDeliveryDetails,cashOption,stepTimes,trackingCopy,orderNumber,orderRef,shopStatus,deliveryEta} from './oms-policy.js';
 import {straightMetres} from './supabase/functions/_shared/delivery.js';
 import {createOmsApi} from './oms-client.js';
+import {customerPhone,PHONE_ERROR} from './supabase/functions/_shared/phone.js';
 import logoSrc from './assets/newform-logo-splash.webp';
 
 export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAll,onStaffChange=()=>{},supabase=defaultSupabase,isSupabaseConfigured=defaultConfigured}) {
@@ -10,6 +11,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
  let historyPage=0,realtimeTimer,liveMapEl=null;
  // The order whose "Cancel this order?" question is open; kept here so the 10-second refresh doesn't close it.
  let askingCancel=null;
+ let wasSignedIn=false;
  const lastStatus=new Map();
  // deliveryPin is where the rider goes (a map pin); deliveryQuote is the server's road-distance fee for it.
  let deliveryQuote=null,quoteVersion=0,deliveryPin=null,lastPin=null;
@@ -38,7 +40,14 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
  function syncShop() {
   const status=shop();
   if(status.open!==shopOpen){shopOpen=status.open;window.dispatchEvent(new CustomEvent('shopstatus',{detail:status}));}
-  if(!placing){const button=$('placeOrderBtn');if(button){button.disabled=!status.open;button.innerHTML=status.open?'<i class="fa-solid fa-bag-shopping"></i> PLACE ORDER':status.button;}}
+  syncOrderButton();
+ }
+ // Place order works only while the restaurant is open and there is something in the cart.
+ function syncOrderButton() {
+  const status=shop(),button=$('placeOrderBtn');
+  if(placing||!button)return;
+  button.disabled=!status.open||!getCart().length;
+  button.innerHTML=status.open?'<i class="fa-solid fa-bag-shopping"></i> PLACE ORDER':status.button;
  }
  const run=fn=>async event=>{
   const button=event?.currentTarget; if(button?.disabled)return;
@@ -138,8 +147,10 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   try{const next=await api('config');role=next.role;config=next;}catch { /* Site remains browseable if backend isn't deployed. */ }
   syncShop();
   // Staff who just signed in here go straight to the admin console.
-  if(staffLoginRedirect&&user){staffLoginRedirect=false;if(staff()){location.assign('admin.html');return;}}
-  fillCheckout();
+  if(staffLoginRedirect&&user){staffLoginRedirect=false;if(staff()||config.secondStep){location.assign('admin.html');return;}}
+  // A guest may already be typing while this loads: only a sign-in or sign-out refills the form.
+  if(user||wasSignedIn)fillCheckout();else updateCheckout();
+  wasSignedIn=Boolean(user);
   syncDeliveryText();
   onStaffChange(staff(),config.siteTheme,config.stockTag,config.siteUi,config.splashStyle,config.sitePages);
   if(user)channel=supabase.channel('newform-orders-'+user.id).on('postgres_changes',{event:'*',schema:'public',table:'order_signals'},()=>{
@@ -220,6 +231,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   $('orderType').onchange=()=>{quoteVersion++;if($('orderType').value!=='delivery')outOfRange=null;updateCheckout();};
   // Hours tick over on their own; the admin override is re-read every couple of minutes.
   setInterval(syncShop,30000);
+  window.addEventListener('cartchange',syncOrderButton);
   setInterval(async()=>{if(document.hidden)return;try{const next=await api('config');config={...config,orderingMode:next.orderingMode};syncShop();}catch { /* keep last known */ }},120000);
   syncShop();
   $('setDeliveryPin').onclick=run(choosePin);
@@ -293,8 +305,8 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
    <button type="button" id="backToSignIn" class="acct-link acct-back">← Back to sign in</button>
    <h3>Create account</h3><p>Save your delivery details and order history. We’ll send an email to verify your account.</p>
    <label>Email<input id="accountEmail" class="form-control" type="email" autocomplete="email" placeholder="Email" required value="${e(email)}"></label>
-   <label>Password<input id="accountPassword" class="form-control" type="password" autocomplete="new-password" placeholder="At least 6 characters" minlength="6" required></label>
-   <label>Confirm password<input id="confirmAccountPassword" class="form-control" type="password" autocomplete="new-password" placeholder="Confirm password" minlength="6" required></label>
+   <label>Password<input id="accountPassword" class="form-control" type="password" autocomplete="new-password" placeholder="At least 8 characters" minlength="8" required></label>
+   <label>Confirm password<input id="confirmAccountPassword" class="form-control" type="password" autocomplete="new-password" placeholder="Confirm password" minlength="8" required></label>
    <button type="submit" class="btn-minimal btn-primary-minimal acct-wide">CREATE ACCOUNT</button>
    <button type="button" id="resendConfirmation" class="acct-link">Resend verification email</button><p id="authStatus" class="acct-status" role="status"></p>
    </form>`;
@@ -326,13 +338,13 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   else if(code==='invalid_credentials'||text.includes('invalid login'))message='Wrong email or password.';
   else if(code==='email_not_confirmed'||text.includes('not confirmed'))message='Please verify your email first: open the link we sent (check spam). Use "Resend verification email" if needed.';
   else if(code==='user_already_exists'||text.includes('already registered'))message='An account with this email already exists. Sign in instead.';
-  else if(code==='weak_password')message='Choose a stronger password (at least 6 characters).';
+  else if(code==='weak_password')message='Choose a stronger password (at least 8 characters).';
   return Object.assign(new Error(message),{cause:error});
  }
  async function authenticate(signUp) {
   const email=$('accountEmail').value.trim(),password=$('accountPassword').value;
   if(!email||!$('accountEmail').checkValidity()||!password)throw new Error('Enter a valid email and password.');
-  if(signUp&&password.length<6)throw new Error('Use at least 6 characters for your password.');
+  if(signUp&&password.length<8)throw new Error('Use at least 8 characters for your password.');
   staffLoginRedirect=!signUp;
   const {data,error}=signUp?await supabase.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}}):await supabase.auth.signInWithPassword({email,password});
   if(error) { staffLoginRedirect=false;const friendly=authError(error);$('authStatus').textContent=friendly.message;throw friendly; }
@@ -381,8 +393,13 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   try {
    const payload={customer:{name:$('custName').value.trim(),phone:$('custPhone').value.trim(),address:$('custAddress').value.trim(),table:$('tableNumber').value.trim(),order_type:$('orderType').value,pay_plan:config.prepayRequired&&config.partialPayment?(document.querySelector('[name="payPlan"]:checked')?.value||'full'):'full'},items:getCart().map(i=>({id:i.id,portion:i.portion?.toLowerCase()||'single',quantity:i.quantity})),method:document.querySelector('[name="paymentMethod"]:checked')?.value};
    if(!payload.method)throw new Error($('noPayMethod').textContent);
-   if(!payload.customer.name||!payload.customer.phone)throw new Error('Enter your name and phone number.');
-   if(payload.customer.order_type==='delivery'&&!payload.customer.address)throw new Error('Enter a delivery address.');
+   // Same rules as the server (oms_create_order and _shared/phone.js). A saved detail that fails opens for editing.
+   const fix=(id,message)=>{addressEditing=true;updateCheckout();$(id).focus();throw new Error(message);};
+   if(payload.customer.name.length<2)fix('custName','Enter your name.');
+   const mobile=customerPhone(payload.customer.phone);
+   if(!mobile)fix('custPhone',PHONE_ERROR);
+   payload.customer.phone=mobile;
+   if(payload.customer.order_type==='delivery'&&payload.customer.address.length<5)fix('custAddress','Enter directions for the rider, such as your house name and a landmark.');
    if(payload.customer.order_type==='delivery'){
     // One tap: a saved pin is re-priced on the spot; with no pin yet the map opens, then the order goes through.
     if(!deliveryQuote||Date.parse(deliveryQuote.expires_at)<=Date.now()){

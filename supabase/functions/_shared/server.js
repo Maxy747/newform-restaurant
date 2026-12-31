@@ -1,6 +1,11 @@
 import {createClient} from 'npm:@supabase/supabase-js@2.112.4';
+import {publicDbMessage} from './security.js';
 export const db=createClient(Deno.env.get('SUPABASE_URL'),Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'),{auth:{persistSession:false,autoRefreshToken:false}});
-export function checked(result) { if(result.error) throw new Error(result.error.message); return result.data; }
+export function checked(result) {
+  if(!result.error) return result.data;
+  if(result.error.code!=='P0001') console.error('db.failed',{code:result.error.code,message:result.error.message});
+  throw new Error(publicDbMessage(result.error));
+}
 export const rpc=async(name,args)=>checked(await db.rpc(name,args));
 export const paymentConfigured=()=> Boolean(Deno.env.get('RAZORPAY_KEY_ID')&&Deno.env.get('RAZORPAY_KEY_SECRET')&&Deno.env.get('RAZORPAY_WEBHOOK_SECRET'));
 export async function razorpay(path,options={}) {

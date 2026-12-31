@@ -1,9 +1,10 @@
 import {db,checked,rpc,razorpay,paymentConfigured} from '../_shared/server.js';
-import {requireUUID,sha256,validHmac,canViewOrder,publicOrder,customerCancel} from '../_shared/security.js';
+import {requireUUID,sha256,validHmac,canViewOrder,publicOrder,customerCancel,clientAddress,needsSecondStep,MAX_WAITING_ORDERS} from '../_shared/security.js';
 import {roadQuote} from '../_shared/delivery.js';
 import {shopStatus,ORDERING_MODES} from '../_shared/hours.js';
 import {normalizeBillingSettings} from '../_shared/billing.js';
 import {parseOrigins,originAllowed,corsOrigin} from '../_shared/origins.js';
+import {customerPhone,PHONE_ERROR} from '../_shared/phone.js';
 import {providerPaymentStatus,refundPaise,refundRejected,refundStatus,matchingRefund} from '../_shared/refunds.js';
 
 const origins=parseOrigins(Deno.env.get('SITE_ORIGINS'),Deno.env.get('SITE_ORIGIN'));
@@ -32,7 +33,7 @@ async function handle(req:Request):Promise<Response>{
  if(!originAllowed(req.headers.get('origin'),origins)) return json({error:'Origin not allowed'},403);
  try {
   const raw=await req.text(); if(raw.length>24000) return json({error:'Request too large'},413);
-  const body=JSON.parse(raw); let userId:string|null=null; let role='customer';
+  const body=JSON.parse(raw); let userId:string|null=null; let role='customer'; let secondStep=false;
   const auth=req.headers.get('authorization')?.replace(/^Bearer\s+/i,'');
   if(auth && auth!==Deno.env.get('SUPABASE_ANON_KEY') && !auth.startsWith('sb_publishable_')) {
    const {data,error}=await db.auth.getUser(auth);
@@ -40,9 +41,11 @@ async function handle(req:Request):Promise<Response>{
    userId=data.user.id;
    const profile=checked(await db.from('profiles').select('role').eq('id',userId).maybeSingle());
    const employee=checked(await db.from('restaurant_roles').select('role').eq('user_id',userId).maybeSingle());
-   role=profile?.role==='admin'?'admin':employee?.role||'customer';
+   // Password entered but not the authenticator code yet: treated as a customer until it is.
+   secondStep=needsSecondStep(data.user,auth);
+   role=secondStep?'customer':profile?.role==='admin'?'admin':employee?.role||'customer';
   }
-  const identity=userId||req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()||'anonymous';
+  const identity=userId||clientAddress(req.headers);
   const bucket=await sha256(identity+':'+(body.action==='create'?'checkout':'api'));
   if(!await rpc('oms_rate_limit',{p_bucket:bucket,p_limit:body.action==='create'?10:120})) return json({error:'Too many requests. Please wait a minute.'},429);
   // select('*') keeps this working before and after the delivery_enabled column exists.
@@ -52,7 +55,7 @@ async function handle(req:Request):Promise<Response>{
   const deliveryPricing=(row:any)=>({maxKm:Number(row.delivery_max_km??6),perKm:Number(row.delivery_fee_per_km??20)});
   // The owner (Max, site_owners) can do everything and counts as admin. Restaurant admins, and staff
   // for the tabs they have, get only what the owner switched on (checkout_settings.admin_access).
-  const owner=userId?Boolean(await rpc('oms_is_owner',{p_actor:userId})):false;
+  const owner=userId&&!secondStep?Boolean(await rpc('oms_is_owner',{p_actor:userId})):false;
   if(owner) role='admin';
   let accessMap:any=null;
   const teamAccess=async()=>accessMap??=((await settings()).admin_access||{});
@@ -65,7 +68,7 @@ async function handle(req:Request):Promise<Response>{
   const denied=()=>json({error:'The owner has not turned this on for restaurant admins'},403);
   if(body.action==='config') {
    const current=await settings();
-   return json({role,codEnabled:current.cod_enabled,deliveryEnabled:deliveryOn(current),orderingMode:orderingMode(current),shopOpen:shopStatus(orderingMode(current)).open,siteTheme:SITE_THEMES.includes(current.site_theme)?current.site_theme:'light',siteUi:SITE_UIS.includes(current.site_ui)?current.site_ui:'modern',splashStyle:SPLASH_STYLES.includes(current.splash_style)?current.splash_style:'classic',sitePages:SITE_PAGES.includes(current.site_pages)?current.site_pages:'single',stockTag:current.show_stock_tag!==false,prepayRequired:current.prepay_required===true,partialPayment:current.partial_payment===true,advancePercent:Number(current.advance_percent??50),upiId:current.upi_id||null,upiName:current.upi_name||null,deliveryMaxKm:deliveryPricing(current).maxKm,deliveryPerKm:deliveryPricing(current).perKm,owner,access:['admin','staff'].includes(role)?(owner?Object.fromEntries(ACCESS_KEYS.map(k=>[k,true])):current.admin_access||{}):undefined,adminAccess:owner?current.admin_access||{}:undefined,payments:paymentConfigured(),deliveryRouting:Boolean(Deno.env.get('ORS_API_KEY')),testMode:!(Deno.env.get('RAZORPAY_KEY_ID')||'').startsWith('rzp_live_')});
+   return json({role,secondStep,codEnabled:current.cod_enabled,deliveryEnabled:deliveryOn(current),orderingMode:orderingMode(current),shopOpen:shopStatus(orderingMode(current)).open,siteTheme:SITE_THEMES.includes(current.site_theme)?current.site_theme:'light',siteUi:SITE_UIS.includes(current.site_ui)?current.site_ui:'modern',splashStyle:SPLASH_STYLES.includes(current.splash_style)?current.splash_style:'classic',sitePages:SITE_PAGES.includes(current.site_pages)?current.site_pages:'single',stockTag:current.show_stock_tag!==false,prepayRequired:current.prepay_required===true,partialPayment:current.partial_payment===true,advancePercent:Number(current.advance_percent??50),upiId:current.upi_id||null,upiName:current.upi_name||null,deliveryMaxKm:deliveryPricing(current).maxKm,deliveryPerKm:deliveryPricing(current).perKm,owner,access:['admin','staff'].includes(role)?(owner?Object.fromEntries(ACCESS_KEYS.map(k=>[k,true])):current.admin_access||{}):undefined,adminAccess:owner?current.admin_access||{}:undefined,payments:paymentConfigured(),deliveryRouting:Boolean(Deno.env.get('ORS_API_KEY')),testMode:!(Deno.env.get('RAZORPAY_KEY_ID')||'').startsWith('rzp_live_')});
   }
   if(body.action==='set_admin_access') {
    if(!owner) return json({error:'Owner access required'},403);
@@ -193,7 +196,14 @@ async function handle(req:Request):Promise<Response>{
   if(body.action==='create') {
    if(body.method==='razorpay'&&!paymentConfigured()) throw new Error('Online payments are not configured yet');
    if(typeof body.token!=='string'||!/^[a-f0-9]{64}$/.test(body.token)) throw new Error('Invalid tracking key');
-   const id=await rpc('oms_create_order',{p_user:userId,p_request:requireUUID(body.requestId),p_token_hash:await sha256(body.token),p_customer:body.customer,p_items:body.items,p_method:body.method});
+   const phone=customerPhone(body.customer?.phone);
+   if(!phone) throw new Error(PHONE_ERROR);
+   const requestId=requireUUID(body.requestId);
+   const waiting=await db.from('orders').select('id',{count:'exact',head:true}).eq('phone',phone).in('order_status',['new','awaiting_payment'])
+    .gte('created_at',new Date(Date.now()-2*3600000).toISOString()).neq('request_id',requestId);
+   checked(waiting);
+   if((waiting.count||0)>=MAX_WAITING_ORDERS) throw new Error('You already have orders waiting for the restaurant. Please wait until one is confirmed, or cancel one.');
+   const id=await rpc('oms_create_order',{p_user:userId,p_request:requestId,p_token_hash:await sha256(body.token),p_customer:{...body.customer,phone},p_items:body.items,p_method:body.method});
    return json({order:publicOrder(await access(id,false))});
   }
   if(body.action==='list') {
