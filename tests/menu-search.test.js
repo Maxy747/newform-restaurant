@@ -58,8 +58,8 @@ test('pairings come from the fixed list, skip missing or sold-out dishes, and ke
 test('checkout accepts Indian mobiles only, on the page and on the server', () => {
   for (const good of ['9847012345', '+91 98470 12345', '919847012345', '09847012345', '98470-12345']) assert.equal(indianMobile(good), '9847012345', good);
   for (const bad of ['', null, '12345', '5847012345', '98470123456', '+1 555 010 9999', '9847o12345', '04936 202020']) assert.equal(indianMobile(bad), null, String(bad));
-  assert.match(read('orders.js'), /indianMobile\(payload\.customer\.phone\)/);
-  assert.match(read('supabase/functions/oms-api/index.ts'), /if\(!indianMobile\(body\.customer\?\.phone\)\)/);
+  assert.match(read('orders.js'), /customerPhone\(payload\.customer\.phone\)/);
+  assert.match(read('supabase/functions/oms-api/index.ts'), /customerPhone\(body\.customer\?\.phone\)/);
 });
 
 test('the menu shows placeholders while loading, and Place order needs a filled cart', () => {

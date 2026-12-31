@@ -289,14 +289,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupInfoCardMotion();
   setupFoodPhotoPreview();
   setupDishSheet();
-  await checkAdminState();
-  await loadMenuData();
-  await categories.load();
+  setupMenuButtons();
+  // Every button works straight away; the menu, categories and sign-in load side by side, so a slow
+  // connection never leaves a page that looks ready but doesn't respond.
   loadCartData();
   setupEventListeners();
   ordering.init();
-  renderMenu();
   updateCartBadge();
+  await Promise.allSettled([checkAdminState(), loadMenuData(), categories.load()]);
   registerServiceWorker();
 });
 
@@ -416,12 +416,14 @@ async function loadMenuData() {
     renderMenu();
     return;
   }
+  // supabase-js already retries a dropped connection a few times before giving up.
   const { data, error } = await supabase.from('menu_items').select('*');
-  
+
   if (error || !data) {
-    // Keep the public menu usable during first-time database setup.
-    menuItems = [...DEFAULT_MENU];
-    if (error) console.error('Could not load menu from Supabase:', error.message);
+    // Never show the built-in sample menu here: its prices are old and its dishes can't be ordered.
+    console.error('Could not load menu from Supabase:', error?.message);
+    showMenuError();
+    return;
   } else {
     // Normalize: parse pricesJSON into a prices object
     menuItems = data.map(item => {
@@ -437,6 +439,14 @@ async function loadMenuData() {
   menuLoaded = true;
   initializePortions();
   renderMenu();
+}
+
+function showMenuError() {
+  const container = document.getElementById('foodGrid');
+  document.getElementById('itemCount').textContent = '';
+  container.innerHTML = `<div class="menu-error" role="alert"><i class="fa-solid fa-wifi" aria-hidden="true"></i><h3>We couldn’t load the menu</h3><p>Check your internet connection and try again.</p><button type="button" class="btn-minimal btn-primary-minimal">TRY AGAIN</button></div>`;
+  const button = container.querySelector('button');
+  button.onclick = () => { button.disabled = true; button.textContent = 'LOADING…'; loadMenuData(); };
 }
 
 function initializePortions() {
@@ -691,11 +701,6 @@ function hasDishPhoto(image) {
   return Boolean(src) && !/(^|\/)assets\/hero\.png(\?.*)?$/.test(src);
 }
 
-// Inline handler argument: a JSON string literal, HTML-escaped so it survives the attribute.
-function jsArg(value) {
-  return escapeHTML(JSON.stringify(String(value ?? '')));
-}
-
 function getTagTone(tag) {
   const normalizedTag = String(tag || '').trim().toLowerCase();
   if (normalizedTag === 'bestseller') return 'tag-bestseller';
@@ -858,11 +863,35 @@ function setupDishSheet() {
 }
 
 // Tile ADD: dishes with portions open the sheet to choose one first.
-window.addFromCard = function(itemId, clickEvent) {
+function addFromCard(itemId, clickEvent, button) {
   const item = menuItems.find(menuItem => menuItem.id === itemId);
-  if (item?.portionType === 'multi') return openDishSheet(itemId, clickEvent?.currentTarget);
+  if (item?.portionType === 'multi') return openDishSheet(itemId, button);
   window.addToCart(itemId, clickEvent);
-};
+}
+
+// Buttons on the dish tiles and in the cart. One listener each, as the page's security policy (page-security.js)
+// refuses code written inside the markup.
+function setupMenuButtons() {
+  const grid = document.getElementById('foodGrid');
+  grid?.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    const id = button?.closest('.food-card')?.dataset.dish;
+    if (!id) return;
+    if (button.dataset.portion) window.selectPortion(id, button.dataset.portion);
+    else if (button.dataset.cartId) window.updateCartItemQty(button.dataset.cartId, Number(button.dataset.qty));
+    else if ('add' in button.dataset) addFromCard(id, event, button);
+  });
+  // A photo that fails to load falls back to the "coming soon" tile (error events don't bubble, so capture).
+  grid?.addEventListener('error', event => {
+    if (!event.target.matches?.('.card-img')) return;
+    event.target.closest('.card-img-container').classList.add('photo-missing');
+    event.target.remove();
+  }, true);
+  document.getElementById('cartBody')?.addEventListener('click', event => {
+    const button = event.target.closest('[data-cart-row]');
+    if (button) updateCartQty(Number(button.dataset.cartRow), Number(button.dataset.qty));
+  });
+}
 
 function renderMenu(animate = false) {
   if (!menuLoaded) return;
@@ -912,17 +941,15 @@ function renderMenu(animate = false) {
     }
     const currentCartId = `${item.id}_${item.portionType === 'multi' ? currentPortion : 'single'}`;
     const cartEntry = cart.find(entry => entry.cartId === currentCartId);
-    // Menu rows are admin-editable data: escape every value placed into markup or inline handlers.
+    // Menu rows are admin-editable data: escape every value placed into markup.
     const name = escapeHTML(item.name);
     const id = escapeHTML(item.id);
-    const idArg = jsArg(item.id);
-    const cartIdArg = jsArg(currentCartId);
     const hasPhoto = hasDishPhoto(item.image);
 
     return `
       <div class="food-card${shopState.open ? '' : ' is-closed'}" id="card-${id}" data-dish="${id}">
         <div class="card-img-container${hasPhoto ? '' : ' photo-missing'}">
-          ${hasPhoto ? `<img src="${escapeHTML(photoSrc(item.image))}" alt="${name}" class="card-img" loading="lazy" decoding="async" role="button" tabindex="0" aria-label="Preview ${name}" onerror="this.closest('.card-img-container').classList.add('photo-missing'); this.remove();">` : ''}
+          ${hasPhoto ? `<img src="${escapeHTML(photoSrc(item.image))}" alt="${name}" class="card-img" loading="lazy" decoding="async" role="button" tabindex="0" aria-label="Preview ${name}">` : ''}
           <div class="card-photo-placeholder" aria-hidden="true"><i class="fa-solid fa-utensils"></i><span>Photo coming soon</span></div>
           ${hasPhoto && isStockPhoto(item.image) ? '<span class="card-stock-tag">Representative image</span>' : ''}
         </div>
@@ -934,9 +961,9 @@ function renderMenu(animate = false) {
           
           ${item.portionType === 'multi' ? `
             <div class="portion-selector" style="--portion-offset:${currentPortion === 'quarter' ? '0px' : currentPortion === 'half' ? 'calc(100% + 4px)' : 'calc(200% + 8px)'}">
-              <button class="portion-btn ${currentPortion === 'quarter' ? 'active' : ''}" aria-label="Quarter, ₹${item.prices.quarter}" onclick="selectPortion(${idArg}, 'quarter')">Qtr<span class="portion-price"> (₹${item.prices.quarter})</span></button>
-              <button class="portion-btn ${currentPortion === 'half' ? 'active' : ''}" aria-label="Half, ₹${item.prices.half}" onclick="selectPortion(${idArg}, 'half')">Half<span class="portion-price"> (₹${item.prices.half})</span></button>
-              <button class="portion-btn ${currentPortion === 'full' ? 'active' : ''}" aria-label="Full, ₹${item.prices.full}" onclick="selectPortion(${idArg}, 'full')">Full<span class="portion-price"> (₹${item.prices.full})</span></button>
+              <button class="portion-btn ${currentPortion === 'quarter' ? 'active' : ''}" aria-label="Quarter, ₹${item.prices.quarter}" data-portion="quarter">Qtr<span class="portion-price"> (₹${item.prices.quarter})</span></button>
+              <button class="portion-btn ${currentPortion === 'half' ? 'active' : ''}" aria-label="Half, ₹${item.prices.half}" data-portion="half">Half<span class="portion-price"> (₹${item.prices.half})</span></button>
+              <button class="portion-btn ${currentPortion === 'full' ? 'active' : ''}" aria-label="Full, ₹${item.prices.full}" data-portion="full">Full<span class="portion-price"> (₹${item.prices.full})</span></button>
             </div>
           ` : ''}
 
@@ -946,12 +973,12 @@ function renderMenu(animate = false) {
             </div>
             ${item.available === false ? '<button class="add-cart-btn" disabled>OUT OF STOCK</button>' : !shopState.open ? `<button class="add-cart-btn add-cart-closed" disabled>${escapeHTML(shopState.button)}</button>` : cartEntry ? `
               <div class="card-qty-control" aria-label="Quantity for ${name}">
-                <button type="button" onclick="updateCartItemQty(${cartIdArg}, -1)" aria-label="Remove one ${name}">−</button>
+                <button type="button" data-cart-id="${escapeHTML(currentCartId)}" data-qty="-1" aria-label="Remove one ${name}">−</button>
                 <span>${cartEntry.quantity}</span>
-                <button type="button" onclick="updateCartItemQty(${cartIdArg}, 1)" aria-label="Add one ${name}">+</button>
+                <button type="button" data-cart-id="${escapeHTML(currentCartId)}" data-qty="1" aria-label="Add one ${name}">+</button>
               </div>
             ` : `
-              <button class="add-cart-btn" onclick="addFromCard(${idArg}, event)">+ ADD</button>
+              <button class="add-cart-btn" data-add>+ ADD</button>
             `}
             ${item.portionType === 'multi' ? '<small class="card-customisable">Customisable</small>' : ''}
           </div>
@@ -1240,9 +1267,9 @@ function renderCart() {
         <small class="cart-detail-hint">View details ›</small>
       </div>
       <div class="cart-qty-control" aria-label="Quantity">
-        <button onclick="updateCartQty(${idx}, -1)" aria-label="Reduce quantity">−</button>
+        <button data-cart-row="${idx}" data-qty="-1" aria-label="Reduce quantity">−</button>
         <span>${item.quantity}</span>
-        <button onclick="updateCartQty(${idx}, 1)" aria-label="Increase quantity">+</button>
+        <button data-cart-row="${idx}" data-qty="1" aria-label="Increase quantity">+</button>
       </div>
     </div>
   `).join('');
@@ -1255,7 +1282,7 @@ function renderCart() {
   ordering.updateCheckout();
 }
 
-window.updateCartQty = function(index, delta) {
+function updateCartQty(index, delta) {
   if (cart[index]) {
     cart[index].quantity += delta;
     if (cart[index].quantity <= 0) {
@@ -1267,7 +1294,7 @@ window.updateCartQty = function(index, delta) {
   updateCartBadge();
   updateClearCartControls();
   renderCart();
-};
+}
 
 window.updateCartItemQty = function(cartId, delta) {
   const index = cart.findIndex(item => item.cartId === cartId);

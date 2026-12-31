@@ -6,6 +6,7 @@ import { escapeHTML as e, money, statusLabel as label, nextStatuses, canClaim, i
 import { ADMIN_THEMES, readAdminTheme, saveAdminTheme, BOARD_COLUMNS, groupOrders, findNewOrders, customerCancelled, ageLabel, minutesSince, refundSummary, staleBoard, alreadyReached, kitchenStep, entrySteps } from './admin-policy.js';
 import { kitchenBillHTML, staffBillHTML } from './kitchen-bill.js';
 import { createPrinter, billsFor, PRINTER_ROLES, readPrinterSettings } from './printers.js';
+import { createTwoStep } from './admin-two-step.js';
 import { createPrinterSettings } from './admin-printers.js';
 import { numberTakeaways, takeawayName, istDay, readTakeawayMemo, saveTakeawayMemo } from './takeaway.js';
 import { currentMonth, fetchMonthOrders, ordersMonthCSV, monthFileName } from './monthly-export.js';
@@ -233,10 +234,11 @@ function setNewCount(count) {
 }
 
 // ---------- auth gate ----------
-function showGate(message, { form = false, signOut = false } = {}) {
+function showGate(message, { form = false, code = false, signOut = false } = {}) {
   $('gate').hidden = false;
   $('gateMessage').textContent = message;
   $('signInForm').hidden = !form;
+  $('codeForm').hidden = !code;
   $('gateSignOut').hidden = !signOut;
   $('topActions').hidden = true;
   $('adminNav').hidden = true;
@@ -289,6 +291,7 @@ async function evaluateSession(session) {
     return;
   }
   if (version !== authVersion) return;
+  if (config.secondStep) { showGate('Enter the code from your authenticator app.', { code: true, signOut: true }); $('gateCode').focus(); return; }
   if (!SECTIONS.orders.includes(config.role)) return showGate(`${session.user.email} does not have restaurant staff access.`, { signOut: true });
   const identity = { userId: session.user.id, email: session.user.email, config, savedAt: new Date().toISOString() };
   store.set(IDENTITY_KEY, identity).catch(() => {});
@@ -372,6 +375,14 @@ $('signInForm').onsubmit = async event => {
   } catch (error) { $('gateMessage').textContent = error.message; }
   finally { button.disabled = false; }
 };
+$('codeForm').onsubmit = async event => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('button');
+  button.disabled = true;
+  try { await twoStep.enterCode(); }
+  catch (error) { $('gateMessage').textContent = error.message; }
+  finally { button.disabled = false; }
+};
 const signOut = run(async () => {
   const unsent = state.role ? myEntries().length : 0;
   if (unsent) {
@@ -421,6 +432,7 @@ function route() {
   if (section === 'owner') refreshOwner().catch(quiet);
   if (section === 'settings') {
     printerSettings.open().catch(quiet);
+    twoStep.open().catch(quiet);
     if (adminCan('design')) galleryAdmin.open().catch(quiet);
   }
 }
@@ -1936,6 +1948,7 @@ document.querySelectorAll('dialog').forEach(dialog => {
 const menuAdmin = createMenuAdmin({ supabase, toast, run, api, isAdmin: () => adminCan('menu') || adminCan('stock'), canEdit: () => adminCan('menu') });
 const cashCount = createCashCount({ api, toast, run, ask, todayIST });
 const galleryAdmin = createGalleryAdmin({ supabase, toast, run, ask });
+const twoStep = createTwoStep({ supabase, toast, run, ask });
 const printerSettings = createPrinterSettings({ printer, toast, run, testPrint });
 const counter = createCounter({ supabase, api, toast, run, ask, billingEnabled: () => state.billing?.enabled === true,
   sendToKitchen: order => requestStatus(order, 'preparing'), printParts,

@@ -2,7 +2,7 @@ import {supabase as defaultSupabase,isSupabaseConfigured as defaultConfigured} f
 import {escapeHTML as e,money,statusLabel as label,hasDeliveryDetails,cashOption,stepTimes,trackingCopy,orderNumber,orderRef,shopStatus,deliveryEta} from './oms-policy.js';
 import {straightMetres} from './supabase/functions/_shared/delivery.js';
 import {createOmsApi} from './oms-client.js';
-import {indianMobile,PHONE_ERROR} from './supabase/functions/_shared/phone.js';
+import {customerPhone,PHONE_ERROR} from './supabase/functions/_shared/phone.js';
 import logoSrc from './assets/newform-logo-splash.webp';
 
 export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAll,onStaffChange=()=>{},supabase=defaultSupabase,isSupabaseConfigured=defaultConfigured}) {
@@ -11,6 +11,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
  let historyPage=0,realtimeTimer,liveMapEl=null;
  // The order whose "Cancel this order?" question is open; kept here so the 10-second refresh doesn't close it.
  let askingCancel=null;
+ let wasSignedIn=false;
  const lastStatus=new Map();
  // deliveryPin is where the rider goes (a map pin); deliveryQuote is the server's road-distance fee for it.
  let deliveryQuote=null,quoteVersion=0,deliveryPin=null,lastPin=null;
@@ -146,8 +147,10 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   try{const next=await api('config');role=next.role;config=next;}catch { /* Site remains browseable if backend isn't deployed. */ }
   syncShop();
   // Staff who just signed in here go straight to the admin console.
-  if(staffLoginRedirect&&user){staffLoginRedirect=false;if(staff()){location.assign('admin.html');return;}}
-  fillCheckout();
+  if(staffLoginRedirect&&user){staffLoginRedirect=false;if(staff()||config.secondStep){location.assign('admin.html');return;}}
+  // A guest may already be typing while this loads: only a sign-in or sign-out refills the form.
+  if(user||wasSignedIn)fillCheckout();else updateCheckout();
+  wasSignedIn=Boolean(user);
   syncDeliveryText();
   onStaffChange(staff(),config.siteTheme,config.stockTag,config.siteUi,config.splashStyle,config.sitePages);
   if(user)channel=supabase.channel('newform-orders-'+user.id).on('postgres_changes',{event:'*',schema:'public',table:'order_signals'},()=>{
@@ -393,7 +396,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
    // Same rules as the server (oms_create_order and _shared/phone.js). A saved detail that fails opens for editing.
    const fix=(id,message)=>{addressEditing=true;updateCheckout();$(id).focus();throw new Error(message);};
    if(payload.customer.name.length<2)fix('custName','Enter your name.');
-   const mobile=indianMobile(payload.customer.phone);
+   const mobile=customerPhone(payload.customer.phone);
    if(!mobile)fix('custPhone',PHONE_ERROR);
    payload.customer.phone=mobile;
    if(payload.customer.order_type==='delivery'&&payload.customer.address.length<5)fix('custAddress','Enter directions for the rider, such as your house name and a landmark.');

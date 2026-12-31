@@ -785,3 +785,7 @@ button.adm-dish-tile:active { transform: scale(.98); }
 .adm-share-bar > span { flex: 1; min-width: 160px; }
 .adm-share-bar.is-on { border-color: #16a34a66; background: #16a34a17; }
 .adm-share-bar.is-on > i { color: #16a34a; }
+
+/* Two-step login (Settings and the sign-in gate). */
+#twoStepForm { display: grid; gap: 12px; max-width: 340px; }
+#twoStepForm label { display: grid; gap: 6px; }

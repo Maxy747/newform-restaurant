@@ -55,6 +55,17 @@ export function publicOrder(order,role='customer') {
   if (role==='kitchen') { delete safe.phone; delete safe.delivery_address; delete safe.customer_name; delete safe.delivery_latitude; delete safe.delivery_longitude; }
   return safe;
 }
+// Two-step login: someone who set up an authenticator app has entered its code only when the token says
+// aal2. The token was already verified by Supabase (auth.getUser) before this reads it.
+export function needsSecondStep(user,token) {
+  if (!user?.factors?.some(factor=>factor.status==='verified')) return false;
+  try {
+    const part=String(token).split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+    return JSON.parse(atob(part)).aal!=='aal2';
+  } catch { return true; }
+}
+// Fake orders: one phone number can have this many online orders waiting for the restaurant at a time.
+export const MAX_WAITING_ORDERS=3;
 // The caller's address for the guest rate limit. The hosting network (Cloudflare, in front of Supabase) sets
 // cf-connecting-ip itself and overwrites whatever the caller sends; the first x-forwarded-for value can be
 // made up by the caller, so it is only the fallback for local runs without that network.
