@@ -1,3 +1,4 @@
+import './frame-guard.js';
 import { supabase, isSupabaseConfigured } from './supabaseClient.js';
 import { createOmsApi } from './oms-client.js';
 import { escapeHTML as e, money, statusLabel as label, nextStatuses, canClaim, indiaDayRange, stepTimes, orderNumber, orderRef, shopStatus, OPENS_AT, CLOSES_AT } from './oms-policy.js';
