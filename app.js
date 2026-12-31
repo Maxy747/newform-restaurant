@@ -8,6 +8,8 @@ import { createSpecials } from './specials.js';
 import { createFeaturedSelector, featuredPrice } from './featured-dish.js';
 import { STORY_FOR_HASH, setupStories } from './about-stories.js';
 
+const arrivedAt = location.hash; // the page a shared link asked for (syncSitePages)
+
 // Always open at the top: stop the browser restoring the old scroll position on
 // refresh, and drop a leftover #section from the address so it can't jump there.
 // Story pages keep theirs: it is the page's own address.
@@ -296,7 +298,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupEventListeners();
   ordering.init();
   updateCartBadge();
-  await Promise.allSettled([checkAdminState(), loadMenuData(), categories.load()]);
+  await Promise.allSettled([checkAdminState(), loadMenu()]);
   registerServiceWorker();
 });
 
@@ -407,6 +409,12 @@ async function refreshAdminState(session) {
   await ordering.sessionChanged();
 }
 
+// The dishes first: categories without any are left out.
+async function loadMenu() {
+  await loadMenuData();
+  await categories.load(menuItems);
+}
+
 // Load Menu Data from Supabase
 async function loadMenuData() {
   if (!isSupabaseConfigured) {
@@ -446,7 +454,7 @@ function showMenuError() {
   document.getElementById('itemCount').textContent = '';
   container.innerHTML = `<div class="menu-error" role="alert"><i class="fa-solid fa-wifi" aria-hidden="true"></i><h3>We couldn’t load the menu</h3><p>Check your internet connection and try again.</p><button type="button" class="btn-minimal btn-primary-minimal">TRY AGAIN</button></div>`;
   const button = container.querySelector('button');
-  button.onclick = () => { button.disabled = true; button.textContent = 'LOADING…'; loadMenuData(); };
+  button.onclick = () => { button.disabled = true; button.textContent = 'LOADING…'; loadMenu(); };
 }
 
 function initializePortions() {
@@ -617,7 +625,7 @@ function syncSitePages(mode) {
   if ((mode === 'multi') === isMultiPage()) return;
   const root = document.documentElement;
   root.classList.toggle('pages-multi', mode === 'multi');
-  if (mode === 'multi') root.dataset.currentPage = PAGE_FOR_HASH[location.hash] || 'home';
+  if (mode === 'multi') root.dataset.currentPage = PAGE_FOR_HASH[location.hash || arrivedAt] || 'home';
   else delete root.dataset.currentPage;
   window.dispatchEvent(new Event('scroll')); // re-run the nav highlight and menu bar for the new layout
 }

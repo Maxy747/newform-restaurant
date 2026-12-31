@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import { needsSecondStep } from '../supabase/functions/_shared/security.js';
 import { customerPhone } from '../supabase/functions/_shared/phone.js';
-import { customerPolicy, inlineScriptHashes } from '../page-security.js';
+import { tightenPolicy, inlineScriptHashes } from '../page-security.js';
 
 const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
 const token = claims => ['x', Buffer.from(JSON.stringify(claims)).toString('base64url'), 'y'].join('.');
@@ -63,7 +63,7 @@ test('one phone number cannot pile up unconfirmed orders', () => {
 });
 
 test('the customer page allows only its own scripts', () => {
-  const html = read('index.html'), policy = customerPolicy(html);
+  const html = read('index.html'), policy = tightenPolicy(html).match(/Content-Security-Policy" content="([^"]+)/)[1];
   assert.equal(inlineScriptHashes(html).length, 2);
   const scripts = policy.split('; ').find(rule => rule.startsWith('script-src'));
   assert.doesNotMatch(scripts, /unsafe|\*|http:/);
