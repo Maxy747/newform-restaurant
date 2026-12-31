@@ -2,6 +2,7 @@ import {supabase as defaultSupabase,isSupabaseConfigured as defaultConfigured} f
 import {escapeHTML as e,money,statusLabel as label,hasDeliveryDetails,cashOption,stepTimes,trackingCopy,orderNumber,orderRef,shopStatus,deliveryEta} from './oms-policy.js';
 import {straightMetres} from './supabase/functions/_shared/delivery.js';
 import {createOmsApi} from './oms-client.js';
+import {indianMobile,PHONE_ERROR} from './supabase/functions/_shared/phone.js';
 import logoSrc from './assets/newform-logo-splash.webp';
 
 export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAll,onStaffChange=()=>{},supabase=defaultSupabase,isSupabaseConfigured=defaultConfigured}) {
@@ -38,7 +39,14 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
  function syncShop() {
   const status=shop();
   if(status.open!==shopOpen){shopOpen=status.open;window.dispatchEvent(new CustomEvent('shopstatus',{detail:status}));}
-  if(!placing){const button=$('placeOrderBtn');if(button){button.disabled=!status.open;button.innerHTML=status.open?'<i class="fa-solid fa-bag-shopping"></i> PLACE ORDER':status.button;}}
+  syncOrderButton();
+ }
+ // Place order works only while the restaurant is open and there is something in the cart.
+ function syncOrderButton() {
+  const status=shop(),button=$('placeOrderBtn');
+  if(placing||!button)return;
+  button.disabled=!status.open||!getCart().length;
+  button.innerHTML=status.open?'<i class="fa-solid fa-bag-shopping"></i> PLACE ORDER':status.button;
  }
  const run=fn=>async event=>{
   const button=event?.currentTarget; if(button?.disabled)return;
@@ -220,6 +228,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   $('orderType').onchange=()=>{quoteVersion++;if($('orderType').value!=='delivery')outOfRange=null;updateCheckout();};
   // Hours tick over on their own; the admin override is re-read every couple of minutes.
   setInterval(syncShop,30000);
+  window.addEventListener('cartchange',syncOrderButton);
   setInterval(async()=>{if(document.hidden)return;try{const next=await api('config');config={...config,orderingMode:next.orderingMode};syncShop();}catch { /* keep last known */ }},120000);
   syncShop();
   $('setDeliveryPin').onclick=run(choosePin);
@@ -381,8 +390,13 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   try {
    const payload={customer:{name:$('custName').value.trim(),phone:$('custPhone').value.trim(),address:$('custAddress').value.trim(),table:$('tableNumber').value.trim(),order_type:$('orderType').value,pay_plan:config.prepayRequired&&config.partialPayment?(document.querySelector('[name="payPlan"]:checked')?.value||'full'):'full'},items:getCart().map(i=>({id:i.id,portion:i.portion?.toLowerCase()||'single',quantity:i.quantity})),method:document.querySelector('[name="paymentMethod"]:checked')?.value};
    if(!payload.method)throw new Error($('noPayMethod').textContent);
-   if(!payload.customer.name||!payload.customer.phone)throw new Error('Enter your name and phone number.');
-   if(payload.customer.order_type==='delivery'&&!payload.customer.address)throw new Error('Enter a delivery address.');
+   // Same rules as the server (oms_create_order and _shared/phone.js). A saved detail that fails opens for editing.
+   const fix=(id,message)=>{addressEditing=true;updateCheckout();$(id).focus();throw new Error(message);};
+   if(payload.customer.name.length<2)fix('custName','Enter your name.');
+   const mobile=indianMobile(payload.customer.phone);
+   if(!mobile)fix('custPhone',PHONE_ERROR);
+   payload.customer.phone=mobile;
+   if(payload.customer.order_type==='delivery'&&payload.customer.address.length<5)fix('custAddress','Enter directions for the rider, such as your house name and a landmark.');
    if(payload.customer.order_type==='delivery'){
     // One tap: a saved pin is re-priced on the spot; with no pin yet the map opens, then the order goes through.
     if(!deliveryQuote||Date.parse(deliveryQuote.expires_at)<=Date.now()){

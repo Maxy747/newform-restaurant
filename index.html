@@ -297,12 +297,20 @@
   <main class="menu-section" id="menuSection" data-page="menu">
     <div class="section-header">
       <h2 class="section-title">OUR MENU</h2>
-      <span class="item-count" id="itemCount">0 DISHES</span>
+      <span class="item-count" id="itemCount" role="status">Loading menu…</span>
     </div>
     <p id="shopClosedNotice" class="shop-closed-notice" role="status" hidden><i class="fa-regular fa-clock" aria-hidden="true"></i> <span></span></p>
 
+    <p id="searchNote" class="search-note" role="status" hidden></p>
+
     <div class="food-grid" id="foodGrid">
-      <!-- Food Cards rendered dynamically via JavaScript -->
+      <!-- Placeholders until the menu arrives; renderMenu in app.js replaces them. -->
+      <div class="food-card food-card-skeleton" aria-hidden="true"><div class="skeleton-photo"></div><div class="skeleton-line"></div><div class="skeleton-line skeleton-short"></div></div>
+      <div class="food-card food-card-skeleton" aria-hidden="true"><div class="skeleton-photo"></div><div class="skeleton-line"></div><div class="skeleton-line skeleton-short"></div></div>
+      <div class="food-card food-card-skeleton" aria-hidden="true"><div class="skeleton-photo"></div><div class="skeleton-line"></div><div class="skeleton-line skeleton-short"></div></div>
+      <div class="food-card food-card-skeleton" aria-hidden="true"><div class="skeleton-photo"></div><div class="skeleton-line"></div><div class="skeleton-line skeleton-short"></div></div>
+      <div class="food-card food-card-skeleton" aria-hidden="true"><div class="skeleton-photo"></div><div class="skeleton-line"></div><div class="skeleton-line skeleton-short"></div></div>
+      <div class="food-card food-card-skeleton" aria-hidden="true"><div class="skeleton-photo"></div><div class="skeleton-line"></div><div class="skeleton-line skeleton-short"></div></div>
     </div>
   </main>
 
@@ -499,6 +507,7 @@
             <a class="contact-btn contact-btn-primary" href="#menuSection"><i class="fa-solid fa-utensils" aria-hidden="true"></i> See the menu</a>
           </div>
           <p class="contact-note">Delivery within <span data-delivery-km>6</span> km · ₹<span data-delivery-rate>20</span> per km</p>
+          <p class="contact-note">Online orders and delivery are from our Kalpetta restaurant.</p>
         </article>
       </div>
       <div class="contact-grid contact-branches">
@@ -509,6 +518,7 @@
             <a class="contact-btn contact-btn-primary" href="https://www.google.com/maps/dir/?api=1&amp;destination=11.6492148,76.1371073&amp;destination_place_id=ChIJhckYvIQLpjsRfmp9usQincc" target="_blank" rel="noopener noreferrer" aria-label="Directions to Newform Kakkavayal"><i class="fa-solid fa-diamond-turn-right" aria-hidden="true"></i> Directions</a>
             <a class="contact-btn" href="https://www.google.com/maps/search/?api=1&amp;query=Newform+Restaurant+Kakkavayal&amp;query_place_id=ChIJhckYvIQLpjsRfmp9usQincc" target="_blank" rel="noopener noreferrer" aria-label="Newform Kakkavayal on Google Maps"><i class="fa-brands fa-google" aria-hidden="true"></i> Google Maps</a>
           </div>
+          <p class="contact-note">Online delivery is available from Kalpetta only</p>
         </article>
         <article class="contact-card">
           <h3><i class="fa-solid fa-location-dot" aria-hidden="true"></i> Newform 5th Mile</h3>
@@ -517,6 +527,7 @@
             <a class="contact-btn contact-btn-primary" href="https://www.google.com/maps/dir/?api=1&amp;destination=11.7494375,76.0171875&amp;destination_place_id=ChIJOScDfADfpTsRL8QiQkNSwl0" target="_blank" rel="noopener noreferrer" aria-label="Directions to Newform 5th Mile"><i class="fa-solid fa-diamond-turn-right" aria-hidden="true"></i> Directions</a>
             <a class="contact-btn" href="https://www.google.com/maps/search/?api=1&amp;query=Newform+Restaurant+5th+Mile&amp;query_place_id=ChIJOScDfADfpTsRL8QiQkNSwl0" target="_blank" rel="noopener noreferrer" aria-label="Newform 5th Mile on Google Maps"><i class="fa-brands fa-google" aria-hidden="true"></i> Google Maps</a>
           </div>
+          <p class="contact-note">Online delivery is available from Kalpetta only</p>
         </article>
       </div>
       <div class="social-row">
@@ -606,7 +617,7 @@
         </div>
         <div class="form-group" style="margin-bottom:10px;">
           <label style="font-size:0.75rem; font-weight:700; text-transform:uppercase;">Phone</label>
-          <input type="tel" id="custPhone" class="form-control" placeholder="Enter mobile number" autocomplete="tel" maxlength="20" aria-label="Mobile number">
+          <input type="tel" id="custPhone" class="form-control" placeholder="10-digit mobile number" inputmode="tel" autocomplete="tel" maxlength="20" aria-label="Mobile number">
         </div>
         <div class="form-group" id="deliveryAddressField" style="margin-bottom:14px;">
           <label for="custAddress" style="font-size:0.75rem; font-weight:700; text-transform:uppercase;">Directions for rider</label>
