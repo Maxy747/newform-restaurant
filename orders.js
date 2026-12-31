@@ -355,7 +355,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   $('accountContent').innerHTML=`<form id="newPasswordForm" class="acct acct-form" novalidate>
    <h3>Set a new password</h3><p>For ${e(user.email)}</p>
    <input type="email" autocomplete="username" value="${e(user.email)}" hidden>
-   <label>New password<input id="newPassword" class="form-control" type="password" autocomplete="new-password" placeholder="At least 6 characters"></label>
+   <label>New password<input id="newPassword" class="form-control" type="password" autocomplete="new-password" placeholder="At least 8 characters"></label>
    <label>Confirm new password<input id="confirmNewPassword" class="form-control" type="password" autocomplete="new-password" placeholder="Type it again"></label>
    <button id="saveNewPassword" type="submit" class="btn-minimal btn-primary-minimal acct-wide">SAVE NEW PASSWORD</button>
    <p class="acct-switch"><button id="keepPassword" type="button" class="acct-link">Not now</button></p>
@@ -365,7 +365,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   $('newPasswordForm').onsubmit=event=>{event.preventDefault();run(async()=>{
    const password=$('newPassword').value,status=$('authStatus');
    const refuse=error=>{status.textContent=error.message;throw error;};
-   if(password.length<6)refuse(new Error('Use at least 6 characters for your password.'));
+   if(password.length<8)refuse(new Error('Use at least 8 characters for your password.'));
    if(password!==$('confirmNewPassword').value)refuse(new Error('Passwords do not match.'));
    const {error}=await supabase.auth.updateUser({password});
    if(error)refuse(authError(error));
