@@ -296,6 +296,7 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
    <label>Password<input id="accountPassword" class="form-control" type="password" autocomplete="new-password" placeholder="At least 6 characters" minlength="6" required></label>
    <label>Confirm password<input id="confirmAccountPassword" class="form-control" type="password" autocomplete="new-password" placeholder="Confirm password" minlength="6" required></label>
    <button type="submit" class="btn-minimal btn-primary-minimal acct-wide">CREATE ACCOUNT</button>
+   <p class="acct-terms">By creating an account you confirm you are 18 or over and agree to our <a href="terms.html" target="_blank" rel="noopener">Terms</a>. Our <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a> explains how we use your details.</p>
    <button type="button" id="resendConfirmation" class="acct-link">Resend verification email</button><p id="authStatus" class="acct-status" role="status"></p>
    </form>`;
   $('backToSignIn').onclick=()=>renderAccount();

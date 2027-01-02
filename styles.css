@@ -2626,6 +2626,12 @@ html.hide-stock-tag .card-stock-tag { display: none; }
 .shop-closed-notice[hidden] { display: none; }
 #placeOrderBtn:disabled { opacity: .6; cursor: not-allowed; }
 
+/* Links to the Privacy, Terms and Refunds pages (policy.css styles the pages themselves). */
+.footer-policies { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 18px; }
+.footer-policies a { display: inline-flex; align-items: center; min-height: 44px; color: var(--text-main); }
+:is(.checkout-note, .acct-terms) a { color: var(--gold-primary); }
+.registration-screen .acct-terms { margin: 0; font-size: .78rem; line-height: 1.5; color: var(--text-muted); }
+
 /* Socials: "Follow us" row under the Contact cards and icon links in the footer. */
 .social-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 18px; margin-top: 18px; padding: 16px 20px; border-radius: var(--radius-lg); border: 1px solid var(--glass-border); background: var(--card-bg); box-shadow: var(--shadow-card); }
 .social-row-label { font-family: var(--font-heading); font-weight: 700; color: var(--text-title); }

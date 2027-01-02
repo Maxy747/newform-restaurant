@@ -9,7 +9,7 @@ const GROUPS = BUILD ? BUILD.groups : { site: ['./', './index.html', './manifest
 // Font Awesome and the web fonts come from these hosts; keep a copy so icons show offline.
 const CDN_HOSTS = ['cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 // Pages served without ".html" (Cloudflare Pages) share one cached copy with the ".html" name.
-const PAGES = ['admin', 'invoice'];
+const PAGES = ['admin', 'invoice', 'privacy', 'terms', 'refunds'];
 
 // Only this site's own pages (not e.g. /classic/, which has its own worker) are kept.
 const SCOPE = new URL('./', self.location.href).pathname;

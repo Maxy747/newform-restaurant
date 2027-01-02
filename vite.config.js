@@ -16,6 +16,9 @@ export default defineConfig(({ mode }) => ({
         main: resolve(import.meta.dirname, 'index.html'),
         admin: resolve(import.meta.dirname, 'admin.html'),
         invoice: resolve(import.meta.dirname, 'invoice.html'),
+        privacy: resolve(import.meta.dirname, 'privacy.html'),
+        terms: resolve(import.meta.dirname, 'terms.html'),
+        refunds: resolve(import.meta.dirname, 'refunds.html'),
       },
     },
   }
