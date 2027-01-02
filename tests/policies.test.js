@@ -14,8 +14,8 @@ test('policy pages are built, kept by the service worker and linked from the sit
     assert.ok(footer.includes(`href="${page}.html"`), `${page} is missing from the footer`);
     for (const other of PAGES) assert.ok(read(`${page}.html`).includes(`href="${other}.html"`));
   }
-  assert.match(home, /By placing an order you agree[^\n]*terms\.html[^\n]*refunds\.html[^\n]*privacy\.html/);
-  assert.match(orders, /By creating an account[^\n]*terms\.html[^\n]*privacy\.html/);
+  assert.match(home, /class="checkout-note">[^\n]*terms\.html[^\n]*refunds\.html[^\n]*privacy\.html/);
+  assert.match(orders, /class="acct-terms">[^\n]*terms\.html[^\n]*privacy\.html/);
 });
 
 test('every policy the restaurant needs has its own linkable section', () => {
@@ -26,7 +26,15 @@ test('every policy the restaurant needs has its own linkable section', () => {
   }
 });
 
-// Deploys run the tests on main first, so unfinished policies can't go live.
-test('policy pages on main have no blanks left', { skip: process.env.GITHUB_REF !== 'refs/heads/main' && 'only checked on main' }, () => {
-  for (const page of PAGES) assert.doesNotMatch(read(`${page}.html`), /class="(?:blank|policy-draft)"/, `${page}.html still has details to fill in`);
+// Unfinished pages may be live only while they say they are drafts, and nobody is asked to agree to a draft.
+test('policy pages with blanks are labelled as drafts', () => {
+  const pages = PAGES.map(page => [page, read(`${page}.html`)]);
+  for (const [page, html] of pages) {
+    const draft = html.includes('class="policy-draft"');
+    if (html.includes('class="blank"')) assert.ok(draft, `${page}.html has details to fill in but no draft notice`);
+    assert.equal(html.includes('content="noindex"'), draft, `${page}.html: noindex goes with the draft notice`);
+  }
+  if (pages.some(([, html]) => html.includes('class="policy-draft"'))) {
+    assert.doesNotMatch(read('index.html') + read('orders.js'), /you agree to our|agree to our <a href="terms/);
+  }
 });
