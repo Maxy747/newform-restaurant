@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <!-- Limits where this page may load code from and send data to. Razorpay is for online payment. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.razorpay.com; frame-src https://*.razorpay.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self' https://*.razorpay.com">
   <title>NEWFORM Multi Cuisine Restaurant | Kalpetta, Wayanad</title>
   <meta name="description" content="Authentic Mandhi, Alfaham, Kerala Beef Fry, Seafood, Broast, and Chinese multi cuisine restaurant in Kakkavayal, Kalpetta, Wayanad.">
   <link rel="icon" type="image/png" href="/icons/favicon-64.png">
@@ -11,7 +13,7 @@
   <meta name="theme-color" content="#f2efe7">
 
   <!-- FontAwesome Icons -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="/vendor/fontawesome/all.min.css">
 
   <!-- Custom Design System matching Minimalist Reference Template -->
   <link rel="stylesheet" href="styles.css">

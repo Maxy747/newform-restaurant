@@ -293,8 +293,8 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
    <button type="button" id="backToSignIn" class="acct-link acct-back">← Back to sign in</button>
    <h3>Create account</h3><p>Save your delivery details and order history. We’ll send an email to verify your account.</p>
    <label>Email<input id="accountEmail" class="form-control" type="email" autocomplete="email" placeholder="Email" required value="${e(email)}"></label>
-   <label>Password<input id="accountPassword" class="form-control" type="password" autocomplete="new-password" placeholder="At least 6 characters" minlength="6" required></label>
-   <label>Confirm password<input id="confirmAccountPassword" class="form-control" type="password" autocomplete="new-password" placeholder="Confirm password" minlength="6" required></label>
+   <label>Password<input id="accountPassword" class="form-control" type="password" autocomplete="new-password" placeholder="At least 8 characters" minlength="8" required></label>
+   <label>Confirm password<input id="confirmAccountPassword" class="form-control" type="password" autocomplete="new-password" placeholder="Confirm password" minlength="8" required></label>
    <button type="submit" class="btn-minimal btn-primary-minimal acct-wide">CREATE ACCOUNT</button>
    <p class="acct-terms">See our <a href="terms.html" target="_blank" rel="noopener">Terms</a> and <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</p>
    <button type="button" id="resendConfirmation" class="acct-link">Resend verification email</button><p id="authStatus" class="acct-status" role="status"></p>
@@ -327,13 +327,13 @@ export function createOrdering({getSession,getCart,totals,toast,onPlaced,closeAl
   else if(code==='invalid_credentials'||text.includes('invalid login'))message='Wrong email or password.';
   else if(code==='email_not_confirmed'||text.includes('not confirmed'))message='Please verify your email first: open the link we sent (check spam). Use "Resend verification email" if needed.';
   else if(code==='user_already_exists'||text.includes('already registered'))message='An account with this email already exists. Sign in instead.';
-  else if(code==='weak_password')message='Choose a stronger password (at least 6 characters).';
+  else if(code==='weak_password')message='Choose a stronger password (at least 8 characters).';
   return Object.assign(new Error(message),{cause:error});
  }
  async function authenticate(signUp) {
   const email=$('accountEmail').value.trim(),password=$('accountPassword').value;
   if(!email||!$('accountEmail').checkValidity()||!password)throw new Error('Enter a valid email and password.');
-  if(signUp&&password.length<6)throw new Error('Use at least 6 characters for your password.');
+  if(signUp&&password.length<8)throw new Error('Use at least 8 characters for your password.');
   staffLoginRedirect=!signUp;
   const {data,error}=signUp?await supabase.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}}):await supabase.auth.signInWithPassword({email,password});
   if(error) { staffLoginRedirect=false;const friendly=authError(error);$('authStatus').textContent=friendly.message;throw friendly; }

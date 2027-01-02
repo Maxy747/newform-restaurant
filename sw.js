@@ -6,8 +6,8 @@ const VERSION = BUILD ? BUILD.version : 'dev';
 const PRECACHE = `newform-${VERSION}`;
 const RUNTIME = `newform-runtime-${VERSION}`;
 const GROUPS = BUILD ? BUILD.groups : { site: ['./', './index.html', './manifest.json', './icons/icon-192.png'], admin: [], invoice: [] };
-// Font Awesome and the web fonts come from these hosts; keep a copy so icons show offline.
-const CDN_HOSTS = ['cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
+// The web fonts come from these hosts; keep a copy so text looks the same offline. Icons are part of the build.
+const CDN_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 // Pages served without ".html" (Cloudflare Pages) share one cached copy with the ".html" name.
 const PAGES = ['admin', 'invoice', 'privacy', 'terms', 'refunds'];
 

@@ -161,7 +161,7 @@ Enable Email, signups and email confirmation in Supabase Auth, with the Pages UR
 
 Private backend tables use RLS and no customer grants. Internal write RPCs use SECURITY INVOKER and are executable only by service_role. Guest access tokens are random 256-bit capabilities, stored as hashes server-side; don't share or log them. Anyone with access to a customer's browser storage can access that device's guest receipts.
 
-Public guest ordering is rate-limited; monitor abuse and configure CAPTCHA/edge filtering if needed for production traffic. Supabase's gateway-provided forwarding address is used for the guest rate bucket. No payment card details are stored.
+Public guest ordering is rate-limited; monitor abuse and configure CAPTCHA/edge filtering if needed for production traffic. The guest rate bucket uses `cf-connecting-ip`, which the hosting network sets and callers can't fake (`clientAddress` in `_shared/security.js`). Unexpected database errors are logged as `db.failed` and shown to callers only as a general message. No payment card details are stored.
 
 The migration preserves historical `orders.items` JSON and the current menu; new orders additionally populate normalized `order_items`. Existing guest orders have no recoverable tracking token and cannot be claimed simply by knowing an order ID.
 
