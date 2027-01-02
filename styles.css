@@ -2207,6 +2207,7 @@ html, body { touch-action: manipulation; }
 .acct-link:hover { text-decoration: underline; }
 .acct-link:disabled { opacity: .4; cursor: default; text-decoration: none; }
 .acct-back { justify-self: start; }
+.acct-forgot { justify-self: end; margin-top: -6px; font-size: .82rem; }
 .acct-status { margin: 0; font-size: .84rem; color: var(--text-muted); }
 .acct-status:empty { display: none; }
 .acct-block { display: grid; gap: 10px; }

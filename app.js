@@ -5,12 +5,15 @@ import { createCategories } from './categories.js';
 import { createSpecials } from './specials.js';
 import { createFeaturedSelector, featuredPrice } from './featured-dish.js';
 import { STORY_FOR_HASH, setupStories } from './about-stories.js';
+import { readAuthReturn } from './auth-return.js';
 
 // Always open at the top: stop the browser restoring the old scroll position on
 // refresh, and drop a leftover #section from the address so it can't jump there.
-// Story pages keep theirs: it is the page's own address.
+// Story pages keep theirs: it is the page's own address. So does a working link from an account
+// email: Supabase reads the sign-in from it a moment later (checkAdminState clears it after that).
+const authReturn = readAuthReturn(location.hash);
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-if (location.hash && !STORY_FOR_HASH[location.hash]) history.replaceState(history.state, '', location.pathname + location.search);
+if (location.hash && !STORY_FOR_HASH[location.hash] && authReturn !== 'recovery' && authReturn !== 'session') history.replaceState(history.state, '', location.pathname + location.search);
 window.scrollTo({ top: 0, behavior: 'instant' });
 
 // Default Menu Dataset extracted directly from Newform Multi Cuisine Restaurant Menu Cards
@@ -387,7 +390,16 @@ function setupInfoCardMotion() {
 
 async function checkAdminState() {
   if (!isSupabaseConfigured) return;
+  // A failed email link leaves any earlier sign-in in place, so ask whether the link itself worked:
+  // the new-password screen must never open for a different account.
+  const linkError = authReturn ? (await supabase.auth.initialize()).error : null;
   const { data: { session } } = await supabase.auth.getSession();
+  if (readAuthReturn(location.hash)) history.replaceState(history.state, '', location.pathname + location.search);
+  if (authReturn === 'recovery' || authReturn === 'expired') {
+    currentSession = session;
+    ordering.passwordLink(authReturn === 'recovery' && !linkError && Boolean(session));
+    openAccountModal();
+  }
   await refreshAdminState(session);
   
   // Listen for auth changes
@@ -581,7 +593,7 @@ const SITE_UI_CACHE_KEY = 'newform_site_ui_v1';
 function syncSiteUi(ui) {
   if (ui !== 'classic' && ui !== 'modern') return;
   try { localStorage.setItem(SITE_UI_CACHE_KEY, ui); } catch { /* storage blocked */ }
-  if (ui === 'classic' && import.meta.env.PROD) location.replace(`classic/${location.hash}`);
+  if (ui === 'classic' && import.meta.env.PROD && !authReturn) location.replace(`classic/${location.hash}`);
 }
 
 // Website layout the admin picked (Settings → Pages): 'single' scrolls through every section;

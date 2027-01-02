@@ -383,6 +383,9 @@ export const supabase = {
     signOut: async () => { localStorage.setItem('mock_signed_out', '1'); authListeners.forEach(fn => fn('SIGNED_OUT', null)); return { error: null }; },
     refreshSession: async () => { if (mockRefuse() !== 401) return { data: { session: session() }, error: null }; localStorage.removeItem('mock_refuse'); localStorage.setItem('mock_signed_out', '1'); authListeners.forEach(fn => fn('SIGNED_OUT', null)); return { data: { session: null }, error: { name: 'AuthApiError', message: 'Invalid Refresh Token' } }; },
     signUp: async () => ({ data: {}, error: null }), resend: async () => ({ error: null }),
+    // Password reset: open /#access_token=mock&type=recovery for a working link, /#error_code=otp_expired for an old one.
+    initialize: async () => { if (location.hash.includes('access_token=')) localStorage.removeItem('mock_signed_out'); return { error: null }; },
+    resetPasswordForEmail: async () => ({ data: {}, error: null }), updateUser: async () => ({ data: { user: session()?.user }, error: null }),
   },
   functions: { invoke: async (name, { body }) => { if (mockOffline()) return { data: null, error: { name: 'FunctionsFetchError', message: 'Failed to send a request to the Edge Function' } }; if (mockRefuse()) return refusal(mockRefuse()); try { return { data: await oms(body), error: null }; } catch (error) { return { data: { error: error.message }, error: null }; } } },
   from: table => query(table),
