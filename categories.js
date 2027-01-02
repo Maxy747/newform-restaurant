@@ -34,11 +34,14 @@ export function createCategories({ client, onSelect }) {
     requestAnimationFrame(moveHighlight);
     bar.dispatchEvent(new Event('scroll'));
   }
-  async function load() {
+  // Categories with nothing in them yet are left out; they appear once a dish is added.
+  async function load(dishes) {
     if (!client) return;
     const { data, error } = await client.from('menu_categories').select('*').order('sort_order').order('id');
     if (error) { console.error('Could not load categories:', error.message); return; }
-    rows = data; render();
+    const used = new Set((dishes || []).map(dish => dish.category));
+    rows = dishes?.length ? data.filter(row => used.has(row.id)) : data;
+    render();
   }
   function init() {
     bar = document.getElementById('categoryScroll');

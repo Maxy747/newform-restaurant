@@ -2,9 +2,13 @@ import { isSupabaseConfigured, supabase } from './supabaseClient.js';
 import { createOrdering } from './orders.js';
 import { escapeHTML, money, OPENS_AT } from './oms-policy.js';
 import { createCategories } from './categories.js';
+import { searchMenu } from './menu-search.js';
+import { pairsWith } from './pairings.js';
 import { createSpecials } from './specials.js';
 import { createFeaturedSelector, featuredPrice } from './featured-dish.js';
 import { STORY_FOR_HASH, setupStories } from './about-stories.js';
+
+const arrivedAt = location.hash; // the page a shared link asked for (syncSitePages)
 
 // Always open at the top: stop the browser restoring the old scroll position on
 // refresh, and drop a leftover #section from the address so it can't jump there.
@@ -162,6 +166,7 @@ const DEFAULT_MENU = [
 
 // App State Management
 let menuItems = [];
+let menuLoaded = false; // until then the menu shows the loading placeholders from index.html
 let cart = [];
 let activeCategory = 'all';
 const selectSpecials = createSpecials();
@@ -288,7 +293,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupDishSheet();
   await checkAdminState();
   await loadMenuData();
-  await categories.load();
+  await categories.load(menuItems);
   loadCartData();
   setupEventListeners();
   ordering.init();
@@ -408,6 +413,7 @@ async function refreshAdminState(session) {
 async function loadMenuData() {
   if (!isSupabaseConfigured) {
     menuItems = [...DEFAULT_MENU];
+    menuLoaded = true;
     initializePortions();
     renderMenu();
     return;
@@ -430,6 +436,7 @@ async function loadMenuData() {
     });
   }
 
+  menuLoaded = true;
   initializePortions();
   renderMenu();
 }
@@ -525,6 +532,7 @@ function setupEventListeners() {
   // Search Input
   const searchInput = document.getElementById('searchInput');
   if (searchInput) {
+    searchQuery = searchInput.value.toLowerCase().trim(); // typed while the menu was still loading
     searchInput.addEventListener('input', (e) => {
       searchQuery = e.target.value.toLowerCase().trim();
       renderMenu();
@@ -552,6 +560,7 @@ function setupEventListeners() {
   startSearchPlaceholderAnimation(searchInput);
   setupCategoryVisibility();
   setupMenuReveal();
+  setupMenuHeading();
   setupSectionNav();
   setupStories({ isMultiPage, pageForHash: PAGE_FOR_HASH, pageAnchorY }); // before setupPages: its links come first
   setupPages();
@@ -600,7 +609,7 @@ function syncSitePages(mode) {
   if ((mode === 'multi') === isMultiPage()) return;
   const root = document.documentElement;
   root.classList.toggle('pages-multi', mode === 'multi');
-  if (mode === 'multi') root.dataset.currentPage = PAGE_FOR_HASH[location.hash] || 'home';
+  if (mode === 'multi') root.dataset.currentPage = PAGE_FOR_HASH[location.hash || arrivedAt] || 'home';
   else delete root.dataset.currentPage;
   window.dispatchEvent(new Event('scroll')); // re-run the nav highlight and menu bar for the new layout
 }
@@ -756,6 +765,7 @@ function renderDishSheet() {
   const name = escapeHTML(item.name);
   const hasPhoto = hasDishPhoto(item.image);
   const portions = [['quarter', 'Qtr'], ['half', 'Half'], ['full', 'Full']];
+  const pairs = pairsWith(item, menuItems);
   body.innerHTML = `
     <div class="dish-sheet-media${hasPhoto ? '' : ' photo-missing'}">
       ${hasPhoto ? `<img src="${escapeHTML(photoSrc(item.image))}" alt="${name}" draggable="false" decoding="async">` : ''}
@@ -779,6 +789,7 @@ function renderDishSheet() {
       </div>` : ''}
       ${item.description ? `<p class="dish-sheet-desc">${escapeHTML(item.description)}</p>` : ''}
       ${!shop.open && item.available !== false ? `<p class="dish-sheet-note">${escapeHTML(shop.message)}</p>` : ''}
+      ${pairs.length ? `<div class="dish-sheet-pairs"><h4>Pairs well with</h4><div>${pairs.map(pair => `<button type="button" data-sheet-pair="${escapeHTML(pair.id)}">${escapeHTML(pair.name)}</button>`).join('')}</div></div>` : ''}
     </div>`;
 }
 
@@ -831,6 +842,8 @@ function setupDishSheet() {
   sheet.addEventListener('click', event => {
     if (event.target === sheet || event.target.closest('.dish-sheet-close')) return closeDishSheet();
     const id = dishSheetId;
+    const pairButton = event.target.closest('[data-sheet-pair]');
+    if (pairButton) return openDishSheet(pairButton.dataset.sheetPair, dishSheetOpener);
     const portionButton = event.target.closest('[data-sheet-portion]');
     if (portionButton) {
       selectSheetPortion(portionButton.dataset.sheetPortion);
@@ -854,6 +867,7 @@ window.addFromCard = function(itemId, clickEvent) {
 };
 
 function renderMenu(animate = false) {
+  if (!menuLoaded) return;
   updateFeaturedDish();
   setupDescriptionScroll.resizeObserver?.disconnect();
   setupDescriptionScroll.visibilityObserver?.disconnect();
@@ -863,16 +877,21 @@ function renderMenu(animate = false) {
 
   // Filter Items
   const specials = selectSpecials(menuItems);
+  const search = searchMenu(menuItems, searchQuery);
   const filtered = menuItems.filter(item => {
     const matchesCat = activeCategory === 'specials' ? (Boolean(searchQuery) || specials.has(item.id)) : (activeCategory === 'all' || item.category === activeCategory);
     // Non-Veg is the default full menu view; Veg narrows it to vegetarian dishes only.
     const matchesDiet = activeDiet !== 'veg' || item.diet === 'veg';
-    const matchesSearch = item.name.toLowerCase().includes(searchQuery) ||
-                          (item.description || '').toLowerCase().includes(searchQuery);
-    return matchesCat && matchesDiet && matchesSearch;
+    return matchesCat && matchesDiet && search.match(item);
   }).sort((a, b) => Number(b.category === 'mandhi') - Number(a.category === 'mandhi'));
 
   if (countEl) countEl.textContent = `${filtered.length} DISHES`;
+
+  const searchNote = document.getElementById('searchNote');
+  if (searchNote) {
+    searchNote.hidden = !search.note || filtered.length === 0;
+    searchNote.textContent = searchNote.hidden ? '' : search.note;
+  }
 
   if (filtered.length === 0) {
     container.innerHTML = `
@@ -1150,6 +1169,7 @@ function updateCartBadge() {
   if (badge1) badge1.textContent = totalCount;
   if (mobileCta) mobileCta.hidden = totalCount === 0;
   if (mobileCtaCount) mobileCtaCount.textContent = totalCount ? String(totalCount) : '';
+  window.dispatchEvent(new Event('cartchange')); // Place order follows the cart (orders.js)
   // Full "Go to cart" pill when the cart changes, shrinking to a small cart icon after 10s.
   if (mobileCta && totalCount !== lastCtaCount) {
     lastCtaCount = totalCount;
@@ -1377,12 +1397,33 @@ function setupMenuReveal() {
     link.addEventListener('click', event => {
       event.preventDefault();
       controls.classList.remove('awaiting-scroll');
-      // Land the menu heading just below the sticky search bar (its real height, not a guess).
-      const stickyBottom = (parseFloat(getComputedStyle(controls).top) || 0) + controls.offsetHeight;
+      // Land the menu heading just below the sticky search bar (its real height, not a guess). While the
+      // category row is folded away, leave room for it: it opens again on the next scroll up.
+      const shell = controls.querySelector('.category-scroll-shell');
+      const folded = shell?.classList.contains('is-collapsed') ? shell.scrollHeight - shell.offsetHeight + 10 : 0;
+      const stickyBottom = (parseFloat(getComputedStyle(controls).top) || 0) + controls.offsetHeight + folded;
       const target = menu.getBoundingClientRect().top + window.scrollY - stickyBottom - 16;
       smoothScrollTo(Math.max(0, target));
     });
   });
+}
+
+// The heading fades out as it slides under the search bar, so the bar never cuts "OUR MENU" in half.
+function setupMenuHeading() {
+  const heading = document.querySelector('#menuSection .section-header');
+  const controls = document.querySelector('.controls-wrapper');
+  const bar = controls?.querySelector('.controls-container');
+  if (!heading || !bar) return;
+  const update = () => {
+    const showing = !controls.matches('.awaiting-scroll, .past-menu');
+    heading.classList.toggle('is-under-bar', showing && heading.firstElementChild.getBoundingClientRect().top < bar.getBoundingClientRect().bottom);
+  };
+  window.addEventListener('scroll', update, { passive: true });
+  window.addEventListener('resize', update, { passive: true });
+  new ResizeObserver(update).observe(bar);
+  // The bar moves for a moment after the scroll that opened or closed it.
+  controls.addEventListener('transitionend', update);
+  update();
 }
 
 // ABOUT / CONTACT links glide to their sections (same easing as the menu link), and the
