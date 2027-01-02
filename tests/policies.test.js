@@ -18,6 +18,14 @@ test('policy pages are built, kept by the service worker and linked from the sit
   assert.match(orders, /By creating an account[^\n]*terms\.html[^\n]*privacy\.html/);
 });
 
+test('every policy the restaurant needs has its own linkable section', () => {
+  const sections = { privacy: ['cookies', 'data-protection', 'contact'], terms: ['acceptable-use', 'disclaimer', 'contact'], refunds: ['cancellation', 'refund', 'contact'] };
+  for (const [page, ids] of Object.entries(sections)) {
+    const html = read(`${page}.html`);
+    for (const id of ids) assert.ok(html.includes(`<h2 id="${id}">`) && html.includes(`href="#${id}"`), `${page}.html#${id}`);
+  }
+});
+
 // Deploys run the tests on main first, so unfinished policies can't go live.
 test('policy pages on main have no blanks left', { skip: process.env.GITHUB_REF !== 'refs/heads/main' && 'only checked on main' }, () => {
   for (const page of PAGES) assert.doesNotMatch(read(`${page}.html`), /class="(?:blank|policy-draft)"/, `${page}.html still has details to fill in`);
